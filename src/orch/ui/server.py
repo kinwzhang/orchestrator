@@ -105,7 +105,18 @@ class UiRequestHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             return None
-        if length < 0 or length > MAX_BODY:
+        if length < 0:
+            return None
+        if length > MAX_BODY:
+            # Bounded drain so an oversized body can be refused without resetting
+            # the connection while the client is still writing to it.
+            remaining = MAX_BODY + 1
+            while remaining > 0:
+                chunk = self.rfile.read(min(65536, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+            self.close_connection = True
             return None
         return self.rfile.read(length)
 

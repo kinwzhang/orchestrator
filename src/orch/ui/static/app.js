@@ -1,6 +1,10 @@
 "use strict";
 
 const TOKEN = document.querySelector('meta[name="orch-token"]').content;
+const TERMINAL_STATES = new Set(["complete", "failed", "interrupted"]);
+const PLANNER_STAGES = new Set(["PLAN", "PLANNING", "QA"]);
+const nodeById = (nodes, id) => (nodes || []).find((node) => node.id === id) || null;
+
 const state = {
   developments: [],
   registryRevision: null,
@@ -11,6 +15,7 @@ const state = {
   questionId: null,
   lastAnswer: null,
   refreshTimer: null,
+  selectedNodeId: null,
   pinnedNode: null,
   settings: null,
   settingsRevision: null,
@@ -20,10 +25,12 @@ const state = {
   pickedRequirement: null,
   pickedArchive: null,
   pendingRequestIds: {},
+  pendingCreate: null,
   requestCounts: {},
   lastRequests: [],
   streamController: null,
   streamCursor: null,
+  clock: () => Date.now(),
 };
 
 function uuid() {
@@ -67,19 +74,14 @@ async function gateway(operation, params = {}, options = {}) {
     throw new GatewayFailure({ category: "infrastructure", code: "invalid_gateway_response", message: "The local gateway returned no usable response." }, response.status);
   }
   if (payload && payload.error) throw new GatewayFailure(payload.error, response.status);
-  if (payload && payload.result !== undefined && payload.result !== null) {
-    lastResponse[operation] = payload;
-  }
   return payload;
 }
 
-const lastResponse = {};
-
-async function postMarkdown(text) {
+async function postMarkdown(value) {
   const response = await fetch("/api/markdown", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Orch-Token": TOKEN },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text: value }),
   });
   if (!response.ok) throw new Error("Markdown rendering failed");
   return (await response.json()).html;
@@ -107,7 +109,39 @@ function text(element, value) {
 function localTime(value) {
   if (!value) return "unavailable";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "unavailable" : date.toLocaleString();
+}
+
+function formatDuration(seconds) {
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  if (hours > 0) return `${hours}h ${minutes}m ${rest}s`;
+  if (minutes > 0) return `${minutes}m ${rest}s`;
+  return `${rest}s`;
+}
+
+function isPlannerNode(node) {
+  return node.kind === "stage" && PLANNER_STAGES.has(String(node.stage || "").toUpperCase());
+}
+
+function describeElapsed(node, nowMs) {
+  if (!node) return "elapsed unavailable";
+  if (isPlannerNode(node)) return null;
+  if (!node.started_at) return "elapsed unavailable";
+  const start = Date.parse(node.started_at);
+  if (Number.isNaN(start)) return "elapsed unavailable";
+  let end;
+  if (node.completed_at) {
+    end = Date.parse(node.completed_at);
+  } else if (TERMINAL_STATES.has(node.state)) {
+    return "elapsed unavailable";
+  } else {
+    end = nowMs;
+  }
+  if (Number.isNaN(end) || end < start) return "elapsed unavailable";
+  return formatDuration((end - start) / 1000);
 }
 
 function runGroup(run) {
@@ -155,12 +189,27 @@ function openTab(run) {
 async function openDevelopment(run) {
   state.run = run;
   state.revision = run.revision;
+  state.selectedNodeId = null;
   state.pinnedNode = null;
+  document.getElementById("history-banner").hidden = true;
   openTab(run);
   document.getElementById("new-development-view").hidden = true;
   document.getElementById("development-view").hidden = false;
   text(document.getElementById("development-title"), run.slug);
   await refreshStatus();
+}
+
+async function loadDevelopments() {
+  const response = await gateway("development.list", {}, { runId: null, revision: null });
+  state.developments = response.result.developments || [];
+  state.registryRevision = response.revision || state.registryRevision;
+  return response;
+}
+
+async function ensureRegistryRevision() {
+  if (state.registryRevision) return state.registryRevision;
+  const response = await loadDevelopments();
+  return response.revision || state.registryRevision;
 }
 
 async function refreshStatus() {
@@ -170,50 +219,262 @@ async function refreshStatus() {
   state.status = status;
   state.revision = response.revision || status.run.revision;
   renderTimeline(status);
-  text(document.getElementById("status-text"), status.watch_text || "");
-  document.getElementById("header-status").textContent =
-    `${status.run.slug}: ${status.run.stage} (${status.run.phase})`;
-  const nextButton = document.getElementById("next-button");
-  const nextAction = (status.actions || []).find((action) => action.id === "next");
-  nextButton.disabled = nextAction ? !nextAction.enabled : false;
-  nextButton.title = nextAction && nextAction.reason ? nextAction.reason : "Run one normal orch next action";
+  renderWatch(status.watch_text || "");
+  const label = `${status.run.stage} · ${status.run.phase}`;
+  text(document.getElementById("development-status"), label);
+  text(document.getElementById("header-status"), `${status.run.slug}: ${label}`);
   window.__orchTest.status = status;
+}
+
+function graphLevels(nodes) {
+  const known = new Set(nodes.map((node) => node.id));
+  const levels = new Map();
+  const pending = [...nodes];
+  let guard = nodes.length + 1;
+  while (pending.length && guard-- > 0) {
+    for (let index = pending.length - 1; index >= 0; index -= 1) {
+      const node = pending[index];
+      const parents = (node.predecessor_ids || []).filter((id) => known.has(id));
+      if (parents.every((id) => levels.has(id))) {
+        levels.set(node.id, parents.length ? Math.max(...parents.map((id) => levels.get(id))) + 1 : 0);
+        pending.splice(index, 1);
+      }
+    }
+  }
+  for (const node of pending) levels.set(node.id, 0);
+  return levels;
+}
+
+function relationLabel(node, index, nodes) {
+  const parents = node.predecessor_ids || [];
+  const successors = nodes.filter((other) => (other.predecessor_ids || []).includes(node.id));
+  const parts = [];
+  if (parents.length === 0) {
+    if (node.kind === "placeholder") parts.push("Future placeholder; no evidence yet");
+    else if (index === 0) parts.push("Root of this snapshot; no predecessor");
+    else parts.push("Predecessor unavailable (legacy evidence gap)");
+  } else {
+    parts.push(`${node.kind === "retry" ? "Retry after" : "Follows"}: ${parents.join(", ")}`);
+  }
+  if (successors.length > 1) parts.push(`Forks to ${successors.length} parallel nodes`);
+  if (parents.length > 1) parts.push(`Joins ${parents.length} predecessors`);
+  return parts.join(" · ");
 }
 
 function renderTimeline(status) {
   const timeline = document.getElementById("timeline");
   timeline.replaceChildren();
-  for (const node of status.nodes || []) {
+  const nodes = status.nodes || [];
+  if (!nodes.length) {
+    const empty = document.createElement("li");
+    empty.className = "timeline-empty";
+    empty.textContent = "No actual stage evidence is available yet.";
+    timeline.append(empty);
+    renderNodeDetail(null, status);
+    return;
+  }
+  const levels = graphLevels(nodes);
+  if (!state.selectedNodeId || !nodeById(nodes, state.selectedNodeId)) {
+    state.selectedNodeId = status.current_node_id;
+  }
+  const selected = nodeById(nodes, state.selectedNodeId) || nodeById(nodes, status.current_node_id);
+  if (selected) state.selectedNodeId = selected.id;
+  state.pinnedNode = selected && selected.id !== status.current_node_id ? selected : null;
+
+  const nextAction = (status.actions || []).find((action) => action.id === "next");
+  const nowMs = state.clock();
+  nodes.forEach((node, index) => {
     const item = document.createElement("li");
-    item.className = `node-${node.state}`;
+    item.className = `timeline-node node-${node.state}`;
     item.dataset.nodeId = node.id;
     item.dataset.state = node.state;
     item.dataset.kind = node.kind;
-    if (status.current_node_id === node.id && !state.pinnedNode) item.classList.add("current");
+    item.dataset.depth = String(levels.get(node.id) || 0);
+    item.dataset.predecessorIds = (node.predecessor_ids || []).join(",");
+    item.style.setProperty("--node-depth", String(levels.get(node.id) || 0));
+    if ((node.predecessor_ids || []).length === 0 && index > 0 && node.kind !== "placeholder") {
+      item.classList.add("node-legacy");
+    }
+    if (status.current_node_id === node.id) item.classList.add("current");
+    if (selected && selected.id === node.id) item.classList.add("selected");
+
+    const card = document.createElement("div");
+    card.className = "node-card";
     const label = document.createElement("span");
     label.className = "node-label";
-    label.textContent = `${node.stage} — ${node.state.replaceAll("_", " ")}`;
+    label.textContent = `${node.stage} — ${String(node.state).replaceAll("_", " ")}`;
     const meta = document.createElement("span");
     meta.className = "node-meta";
-    meta.textContent = `${node.kind} · ${localTime(node.started_at)} → ${localTime(node.completed_at)}`;
-    item.append(label, meta);
-    item.addEventListener("click", () => pinHistory(node));
+    meta.textContent = `${node.kind} · ${node.attempt_id ? `attempt ${node.attempt_id}` : "stage visit"} · started ${localTime(node.started_at)} · ended ${localTime(node.completed_at)}`;
+    const relation = document.createElement("span");
+    relation.className = "node-relation";
+    relation.textContent = relationLabel(node, index, nodes);
+    card.append(label, meta, relation);
+
+    const elapsed = describeElapsed(node, nowMs);
+    if (elapsed) {
+      const elapsedRow = document.createElement("span");
+      elapsedRow.className = "node-elapsed";
+      elapsedRow.textContent = `Elapsed: ${elapsed}`;
+      card.append(elapsedRow);
+    } else {
+      const stamp = document.createElement("span");
+      stamp.className = "node-elapsed planner-stamps";
+      stamp.textContent = "Planner timestamps only; no elapsed counter";
+      card.append(stamp);
+    }
+
+    if (selected && selected.id === node.id && node.id === status.current_node_id
+        && !TERMINAL_STATES.has(node.state) && nextAction && nextAction.enabled) {
+      const nextButton = document.createElement("button");
+      nextButton.type = "button";
+      nextButton.id = "next-button";
+      nextButton.className = "node-next";
+      nextButton.textContent = "Next";
+      nextButton.title = nextAction.reason || "Run one normal orch next action";
+      nextButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        nextActionClick();
+      });
+      card.append(nextButton);
+    }
+
+    item.append(card);
+    if ((node.predecessor_ids || []).length > 0) {
+      const connector = document.createElement("span");
+      connector.className = "edge-down";
+      connector.setAttribute("aria-hidden", "true");
+      connector.dataset.from = (node.predecessor_ids || []).join(",");
+      item.prepend(connector);
+    }
+    card.addEventListener("click", () => selectNode(node));
     timeline.append(item);
+  });
+
+  const banner = document.getElementById("history-banner");
+  banner.hidden = !state.pinnedNode;
+  if (state.pinnedNode) {
+    text(document.getElementById("history-label"),
+      `Pinned historical view: ${state.pinnedNode.stage} (${state.pinnedNode.state}); refresh does not follow the current node.`);
   }
+  renderNodeDetail(selected, status);
+  window.__orchTest.selectedNodeId = state.selectedNodeId;
+}
+
+function selectNode(node) {
+  state.selectedNodeId = node.id;
+  if (state.status) renderTimeline(state.status);
+}
+
+function nodeAcceptsInput(node, status) {
+  if (!node || !status || node.id !== status.current_node_id) return false;
+  if (node.state === "human_required") return true;
+  return isPlannerNode(node);
+}
+
+function renderNodeDetail(node, status) {
+  const title = document.getElementById("node-detail-title");
+  const meta = document.getElementById("node-detail-meta");
+  const activity = document.getElementById("node-activity");
+  const output = document.getElementById("node-output");
+  activity.replaceChildren();
+  output.replaceChildren();
+  const interaction = document.getElementById("interaction");
+  if (!node) {
+    text(title, "Node activity");
+    text(meta, "Select a node to inspect its activity.");
+    interaction.hidden = true;
+    return;
+  }
+  text(title, `${node.stage} — ${String(node.state).replaceAll("_", " ")}`);
+  const elapsed = describeElapsed(node, state.clock());
+  const pieces = [
+    `Kind: ${node.kind}`,
+    `Visit: ${node.visit_id}`,
+    `Started: ${localTime(node.started_at)}`,
+    `Ended: ${localTime(node.completed_at)}`,
+  ];
+  if (elapsed) pieces.push(`Elapsed: ${elapsed}`);
+  else pieces.push("Planner session: start and end timestamps only");
+  text(meta, pieces.join(" · "));
+
+  const rows = (status.agent_activity || []).filter((entry) => {
+    if (!entry) return false;
+    if (node.attempt_id && entry.attempt_id) return entry.attempt_id === node.attempt_id;
+    return Boolean(node.stage) && String(entry.logical_id || "").toUpperCase() === String(node.stage).toUpperCase();
+  });
+  if (rows.length === 0) {
+    const row = document.createElement("div");
+    row.className = "activity-row";
+    row.textContent = "No retained agent activity is evidenced for this node.";
+    activity.append(row);
+  }
+  for (const entry of rows) {
+    const row = document.createElement("div");
+    row.className = "activity-row";
+    row.textContent = `${entry.logical_id || node.stage}: ${entry.status || "unknown"} · started ${localTime(entry.started_at)} · ended ${localTime(entry.completed_at)}`;
+    activity.append(row);
+  }
+  const refs = node.output_refs || [];
+  if (refs.length === 0) {
+    const row = document.createElement("div");
+    row.className = "output-ref";
+    row.textContent = "No output references are retained for this node.";
+    output.append(row);
+  }
+  for (const ref of refs) {
+    const row = document.createElement("div");
+    row.className = "output-ref";
+    row.textContent = `Output: ${ref.path} (sha256 ${String(ref.sha256).slice(0, 12)}…)`;
+    output.append(row);
+  }
+
+  const interactive = nodeAcceptsInput(node, status);
+  interaction.hidden = !interactive;
+  window.__orchTest.interactionVisible = interactive;
+  if (interactive) {
+    text(document.getElementById("interaction-title"),
+      `${node.stage} interaction — selected current session accepts input`);
+  }
+}
+
+function renderWatch(watchText) {
+  const preview = document.getElementById("watch-preview");
+  preview.replaceChildren();
+  const raw = String(watchText || "").replace(/\r\n/g, "\n");
+  const all = raw.length ? raw.split("\n") : [];
+  while (all.length && all[all.length - 1] === "") all.pop();
+  text(document.getElementById("status-text"), raw);
+  if (all.length === 0) {
+    const row = document.createElement("div");
+    row.className = "watch-line";
+    row.textContent = "No watch output yet.";
+    preview.append(row);
+    return;
+  }
+  const limit = 5;
+  const lines = all.length > limit ? all.slice(0, limit - 1) : all;
+  for (const line of lines) {
+    const row = document.createElement("div");
+    row.className = "watch-line";
+    row.textContent = line;
+    preview.append(row);
+  }
+  if (all.length > limit) {
+    const row = document.createElement("div");
+    row.className = "watch-line truncation";
+    row.textContent = `… truncated: showing ${limit - 1} of ${all.length} lines; full output available below.`;
+    preview.append(row);
+  }
+  window.__orchTest.watchLines = all.length;
+  window.__orchTest.watchShown = preview.querySelectorAll(".watch-line").length;
 }
 
 function pinHistory(node) {
-  state.pinnedNode = node;
-  for (const item of document.querySelectorAll("#timeline li")) {
-    item.classList.toggle("current", item.dataset.nodeId === node.id);
-  }
-  const banner = document.getElementById("history-banner");
-  banner.hidden = false;
-  text(document.getElementById("history-label"),
-    `Pinned historical view: ${node.stage} (${node.state}); no auto-follow while pinned.`);
+  selectNode(node);
 }
 
-async function nextAction() {
+async function nextActionClick() {
   if (!state.run) return;
   try {
     await gateway("workflow.action", { action: "next", notes_document: null },
@@ -221,6 +482,11 @@ async function nextAction() {
     toast("One orch next action issued.");
     await refreshStatus();
   } catch (error) {
+    if (error && error.error && error.error.code === "stale_revision") {
+      toast("The run revision was stale; status refreshed without retrying the action.");
+      await refreshStatus();
+      return;
+    }
     showPopup(error);
   }
 }
@@ -256,20 +522,49 @@ async function pickPath(kind, target) {
   }
 }
 
+function slugFromRequirement(path) {
+  const base = String(path || "").split(/[\\/]/).pop().replace(/\.md$/i, "");
+  let slug = base.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!slug) slug = "development";
+  return slug;
+}
+
+function uniqueSlug(base) {
+  const taken = new Set(state.developments.map((run) => run.slug));
+  if (!taken.has(base)) return base;
+  let counter = 2;
+  while (taken.has(`${base}-${counter}`)) counter += 1;
+  return `${base}-${counter}`;
+}
+
 async function startPlanning() {
-  if (!state.pickedProject || !state.pickedRequirement) return;
+  if (!state.pickedProject || !state.pickedRequirement) {
+    toast("Pick a project root and its requirement Markdown first.");
+    return;
+  }
+  const signature = `${state.pickedProject}\u0000${state.pickedRequirement}`;
+  const revision = await ensureRegistryRevision();
+  if (state.pendingCreate && state.pendingCreate.signature !== signature) {
+    state.pendingCreate = null;
+  }
+  if (!state.pendingCreate) {
+    state.pendingCreate = { signature, requestId: uuid() };
+  }
   try {
     const response = await gateway("development.create", {
-      slug: state.pickedRequirement.split(/[\\/]/).pop().replace(/\.md$/i, "").replace(/[^A-Za-z0-9-_]/g, "-").toLowerCase() || "development",
+      slug: uniqueSlug(slugFromRequirement(state.pickedRequirement)),
       project_root: state.pickedProject,
       requirement_path: state.pickedRequirement,
       target_ref: null,
-    }, { runId: null, revision: state.registryRevision });
+    }, { requestId: state.pendingCreate.requestId, runId: null, revision });
+    state.pendingCreate = null;
+    state.registryRevision = response.revision || state.registryRevision;
     state.developments.push(response.result.run);
     renderDevelopments();
     await openDevelopment(response.result.run);
     await startConversation();
   } catch (error) {
+    // The request identity is retained so an explicit retry reuses it.
     showPopup(error);
   }
 }
@@ -289,6 +584,18 @@ async function startConversation() {
   } catch (error) {
     showPopup(error);
   }
+}
+
+async function ensureConversation() {
+  if (state.conversationId) return state.conversationId;
+  if (!state.run) return null;
+  const response = await gateway("conversation.start", {
+    purpose: "planning",
+    adapter: "codex",
+    resume_id: null,
+  }, { runId: state.run.id, revision: state.revision });
+  state.conversationId = response.result.conversation.id;
+  return state.conversationId;
 }
 
 async function loadConversationHistory(conversationId) {
@@ -381,6 +688,7 @@ async function sendChat() {
   if (!value) return;
   const purpose = state.questionId ? "answer" : "testing_feedback";
   try {
+    await ensureConversation();
     const response = await gateway("chat.send", {
       conversation_id: state.conversationId || "conversation-current",
       purpose,
@@ -485,12 +793,14 @@ async function savePlan() {
 
 async function openSettings() {
   document.getElementById("settings-panel").hidden = false;
+  state.catalogFailed = false;
   try {
     const response = await gateway("settings.get",
       { scope: "global", target_project: null }, { runId: null, revision: null });
     state.settings = response.result;
     state.settingsRevision = response.result.config_revision;
     renderSettings();
+    setSettingsEditing(false);
     await loadCatalogs();
   } catch (error) {
     showPopup(error);
@@ -632,15 +942,25 @@ function bindPanelResize() {
   });
 }
 
+function setPanelCollapsed(collapsed) {
+  const panel = document.getElementById("project-panel");
+  const toggle = document.getElementById("panel-toggle");
+  panel.classList.toggle("collapsed", collapsed);
+  toggle.textContent = collapsed ? "\u25B6" : "\u25C0";
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  toggle.setAttribute("aria-label", collapsed ? "Expand project panel" : "Collapse project panel");
+  toggle.title = collapsed ? "Expand project panel" : "Collapse project panel";
+}
+
 function bind() {
   document.getElementById("panel-toggle").addEventListener("click", () => {
     const panel = document.getElementById("project-panel");
-    panel.classList.toggle("collapsed");
-    const collapsed = panel.classList.contains("collapsed");
-    document.getElementById("panel-toggle").textContent = collapsed ? "Expand panel" : "Collapse panel";
-    document.getElementById("panel-toggle").setAttribute("aria-expanded", String(!collapsed));
+    setPanelCollapsed(!panel.classList.contains("collapsed"));
   });
   document.getElementById("new-development").addEventListener("click", () => {
+    state.run = null;
+    state.status = null;
+    state.selectedNodeId = null;
     document.getElementById("new-development-view").hidden = false;
     document.getElementById("development-view").hidden = true;
   });
@@ -653,11 +973,10 @@ function bind() {
     updateStart();
   });
   document.getElementById("start-planning").addEventListener("click", startPlanning);
-  document.getElementById("next-button").addEventListener("click", nextAction);
   document.getElementById("refresh-toggle").addEventListener("click", toggleRefresh);
   document.getElementById("return-current").addEventListener("click", () => {
+    if (state.status) state.selectedNodeId = state.status.current_node_id;
     state.pinnedNode = null;
-    document.getElementById("history-banner").hidden = true;
     if (state.status) renderTimeline(state.status);
   });
   document.getElementById("chat-send").addEventListener("click", sendChat);
@@ -693,9 +1012,7 @@ function updateStart() {
 async function boot() {
   bind();
   try {
-    const response = await gateway("development.list", {}, { runId: null, revision: null });
-    state.developments = response.result.developments || [];
-    state.registryRevision = response.revision;
+    await loadDevelopments();
     renderDevelopments();
     if (state.developments.length > 0) await openDevelopment(state.developments[0]);
   } catch (error) {
@@ -713,6 +1030,14 @@ window.__orchTest = {
   showPopup,
   requestCounts: state.requestCounts,
   lastRequests: state.lastRequests,
+  setNow(value) {
+    const fixed = value === null || value === undefined ? null : Date.parse(value);
+    state.clock = fixed === null || Number.isNaN(fixed) ? () => Date.now() : () => fixed;
+  },
+  describeElapsed(node) {
+    return describeElapsed(node, state.clock());
+  },
+  slugFromRequirement,
 };
 
 boot();
