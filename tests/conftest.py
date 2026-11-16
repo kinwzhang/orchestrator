@@ -121,6 +121,30 @@ def gateway_v1_streams():
     return _load_gateway("streams.json")
 
 
+GATEWAY_GRAPH_CASES = {
+    "baseline": "status_get_success",
+    "fork_join": "status_get_fork_join",
+    "retry": "status_get_retry",
+    "legacy": "status_get_legacy",
+}
+
+
+@pytest.fixture(scope="session")
+def gateway_v1_graph_cases(gateway_v1_cases):
+    """Immutable {role: status.get golden case} causal timeline snapshots.
+
+    Roles are ``baseline``, ``fork_join``, ``retry`` and ``legacy``. Consumers
+    read the shared nodes instead of inventing their own timeline examples.
+    """
+    missing = [case_id for case_id in GATEWAY_GRAPH_CASES.values()
+               if case_id not in gateway_v1_cases]
+    if missing:  # pragma: no cover - fixture corruption
+        raise AssertionError(f"Missing gateway graph cases: {missing}")
+    return {role: gateway_v1_cases[case_id]
+            for role, case_id in GATEWAY_GRAPH_CASES.items()}
+
+
+
 @dataclass(frozen=True)
 class FakeCliHandle:
     """A protocol-exact fake gateway child invocation and its durable files."""
