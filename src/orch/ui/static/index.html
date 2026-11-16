@@ -16,7 +16,9 @@
 
   <div id="layout">
     <aside id="project-panel" aria-label="Developments">
-      <button id="panel-toggle" type="button" aria-expanded="true" aria-controls="panel-body">Collapse panel</button>
+      <button id="panel-toggle" type="button" aria-expanded="true"
+              aria-controls="panel-body" aria-label="Collapse project panel"
+              title="Collapse project panel">&#x25C0;</button>
       <div id="panel-body">
         <section class="group" id="group-new">
           <h2>New</h2>
@@ -55,24 +57,35 @@
       <section id="development-view" class="view" hidden>
         <div id="development-heading">
           <h1 id="development-title">Development</h1>
-          <button id="next-button" type="button">Next</button>
+          <span id="development-status" class="status-label" role="status"
+                aria-label="Development status">No status yet</span>
         </div>
         <div id="timeline-wrap">
           <h2>Timeline</h2>
-          <ol id="timeline" aria-label="Actual stage and attempt history"></ol>
-          <p id="timeline-note">Colors also carry text labels; history opens pinned.</p>
+          <ol id="timeline" class="timeline-graph" aria-label="Actual stage and attempt graph"></ol>
+          <p id="timeline-note">Top-to-bottom causal graph. Colours also carry text labels; select a node to inspect it.</p>
+        </div>
+        <div id="node-detail" aria-live="polite">
+          <h2 id="node-detail-title">Node activity</h2>
+          <p id="node-detail-meta"></p>
+          <div id="node-activity"></div>
+          <div id="node-output"></div>
         </div>
         <div id="status-panel">
           <h2>Status</h2>
           <button id="refresh-toggle" type="button" aria-pressed="false">Start refresh</button>
-          <pre id="status-text" aria-live="polite"></pre>
+          <div id="watch-preview" class="watch-preview" aria-live="polite"></div>
+          <details id="watch-full">
+            <summary>Full orch watch output</summary>
+            <pre id="status-text"></pre>
+          </details>
         </div>
         <div id="history-banner" hidden>
           <span id="history-label">Viewing historical stage</span>
-          <button id="return-current" type="button">Return to current stage</button>
+          <button id="return-current" type="button">Return to current node</button>
         </div>
-        <div id="interaction">
-          <h2>Interaction</h2>
+        <div id="interaction" hidden>
+          <h2 id="interaction-title">Interaction</h2>
           <div id="chat-log" aria-live="polite"></div>
           <textarea id="chat-input" rows="4" placeholder="Write an answer or testing feedback…"></textarea>
           <div class="button-row">
