@@ -177,3 +177,108 @@ independent reviews before returning for explicit human retest. The rework is
 sequential: contracts and shared fixtures first, then the interface and agent work,
 then the workflow, CLI and real round-trip integration. Presentation-only feedback
 recorded separately is deferred to round four.
+
+## R4 second-human-test amendment — 20261116
+
+The operator retested the round-three candidate and recorded a not-passed result.
+The second pass concerns candidate `3984ec4392cf650f1647680c1a3d8d744d9321bd` in
+lifecycle cycle 3. The complete raw feedback is preserved verbatim in the designated
+testing-feedback product record, including the timeline screenshot reference. This
+amendment refines the existing requirements; it does not claim that any reported
+failure is already fixed, and human acceptance remains pending. All earlier AC01–16
+and the R3 rework outcomes remain required.
+
+### Watch table and output preview
+
+The In Progress status area renders a real watch table using the ordinary watch
+columns for agent, status, attempt, provider, model, elapsed time, last system-local
+activity, checks and output. Each row keeps a logical agent identity and, when one
+exists, its attempt identity. The elapsed column and the activity column remain
+system-local presentation of UTC-backed evidence; node timestamps in the interface
+remain browser-local and separate from the watch table.
+
+Every output cell carries the complete permitted watch output captured at that
+observation, not text parsed from a terminal rendering, wrapped console table or
+color markup. The interface shows at most five output lines per agent in the
+ordinary table. Output with zero, exactly five and more than five lines is rendered
+honestly, with a visible truncation marker only when content was withheld. Hovering
+or focusing an output cell opens the complete captured text in a static, selectable
+overlay; later automatic refreshes cannot mutate that inspected snapshot. Moving
+the pointer into the overlay keeps it open, leaving or dismissing it closes it, and
+reopening captures a fresh observation. Observation never advances the workflow.
+The command line retains complete watch output, and a legacy record without the
+structured table remains usable with an explicitly unavailable table state plus its
+existing watch text.
+
+### Timeline visual structure
+
+The timeline reference retained with the testing feedback is a structural example,
+not acceptance of its illustrative labels, node data or timestamp order. The
+interface draws a connected top-to-bottom flowchart from actual recorded evidence:
+sequential nodes, side-by-side parallel branches with possibly unequal depth, and an
+explicit join where prerequisite branches converge on their shared successor. It
+preserves retry and reopen visits, draws no invented successor at the current open
+frontier, and labels unknown legacy relationships honestly. The node detail stays to
+the right of a bounded timeline at ordinary desktop width; the status area collapses
+to a bottom floating control and expands to no more than one quarter of the viewport
+height while the timeline remains independently scrollable. The previous selection,
+pinned historical output, node-scoped interaction controls, elapsed and planner
+timestamp rules, directional collapse controls and adjustable project panel remain
+required.
+
+### Startup, review completion and retained work
+
+The local interface command prints its actual reachable loopback address promptly,
+before it blocks serving, and never prints a secret token. A requested port of zero
+reports the port actually bound; a bind failure reports no success address. The
+browser uses that printed address rather than an assumed fixed port.
+
+Reviewer completion must stop the visible running state and elapsed counter when
+terminal evidence exists, in either reviewer completion order, including concurrent
+results and interruption between process exit, result persistence and stage change.
+A stale legacy snapshot must not override newer attempt identity, and reads must not
+write durable state. Retained completed work is never redispatched merely to validate
+it, and retained documentation remains reviewable even when the latest retained
+handover declares no changed files.
+
+### System-check accounting
+
+System checks have their own attempt-bound outcome record, separate from reviewer
+findings. Each outcome names the run, cycle, worker, attempt, issue, assignment,
+repair ordinal, result, whether it charges a failed repair, evidence and a UTC
+recording time. A check can only report a repair that was actually dispatched for
+that assignment. A successful result never charges a failed repair, and neither a
+review outcome nor a system-check outcome may charge the same repair ordinal twice.
+An initial check failure creates an issue but is not itself a failed repair. A later
+failure must not charge the ordinal of an already finished issue; unrelated new
+failures need their own lineage and normal allowances.
+
+Replaying identical evidence is idempotent. Reusing an operation identity with
+different evidence is refused. Historical counters and outcomes are never reset,
+zeroed, overwritten or backfilled with synthesized records. Historical accounting
+gaps are classified only as proven actual charge, proven incorrect or duplicate
+charge, or inconclusive missing or conflicting evidence, and a report must cite its
+supporting journal, check and commit evidence rather than invent numeric
+expectations from absence.
+
+### Runtime and operational boundary
+
+Q034 raw response: “Yes, yes, give extra 72 hours in one go”. The approved wall-clock
+limit gains 4320 minutes on the original start, yielding 5166.161 minutes in total;
+it is not a new 72-hour start. All other allowances, lineage and history remain.
+
+Q035 operational clarification accepts a staged runner restart: the existing feature
+runner performs work only, a fresh process from the completed repair checkout
+performs checks, reviews and audit, and a fresh feature process is used for retest
+after promotion. This is an operating boundary, not execution approval, a new runtime
+policy or a hidden coordinator patch. Workers do not operate the restart or dispatch
+agents themselves.
+
+### Deferred and preserved scope
+
+Issue-detail presentation restructuring, review-result naming, role-aware columns,
+session reuse, runtime-policy changes, watchdog and full worktree enforcement remain
+deferred as previously directed. The current-scope watch table, timeline geometry,
+status placement, startup announcement, reviewer completion, accounting and retained
+work fixes do not reopen those deferred items. No execution, worker dispatch or
+run-state, journal or counter edit is authorized by this requirement text.

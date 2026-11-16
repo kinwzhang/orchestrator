@@ -846,3 +846,64 @@ remain; an actual input-boundary failure may require operator attention through
 that existing path. A later guard proposal needs a concrete demonstrated failure,
 bounded scope, named owner and explicit approval. Tests do not universally certify
 future prose, nor does future W04 filtering change the current launcher.
+
+## Q033 — planner elapsed-time conflict — session planner-3-2, 20261116
+
+Question: The earlier requirement explicitly excludes an elapsed timer for planner
+nodes, while the new feedback asks for elapsed time on nodes. Should planner nodes
+keep start/end timestamps only?
+
+Suggested choices: Keep planner timestamps only; show elapsed for other nodes.
+Or show elapsed for planner nodes too, replacing the earlier exception.
+
+Raw user response: Yes, only timestamps for planner node, but show elapsed for other nodes.
+
+Interpretation: resolved. Planner nodes show start/end timestamps only, without
+an elapsed counter. Other actual nodes show elapsed duration. All settled
+Q001–Q032 decisions remain. Response was read from the operator-edited canonical
+Q&A on 20261116 after the operator notified the planning session; precise submission
+time is not recorded. Saving this response does not approve execution.
+
+## Q034 — cycle-4 planner runtime clarification, 20261116
+
+Session: planner-4-3. Question submitted through the planner text-question interface.
+Exact response time unavailable; recorded during this continuation.
+
+### Question (verbatim)
+
+Q034 — The recorded runtime limit is 846.161 minutes from 2026-11-16 00:57:30 UTC, ending about 23:03:40 Singapore today. At inspection, about 16 minutes remained, insufficient for this repair sequence. Should the plan remain blocked pending a later runtime decision, or do you authorize a specific additional wall-clock allowance? Any extension will preserve the original start and all consumed allowances.
+
+### Raw operator response (verbatim)
+
+Yes, yes, give extra 72 hours in one go
+
+### Planner interpretation
+
+Add 4320 minutes to the existing approved wall-clock total, yielding 5166.161
+minutes from the same original start, not 72 hours from a new start. Approximate
+new deadline: 2026-11-19 15:03:40 UTC / 23:03:40 Singapore. Preserve elapsed time,
+issue lineage, repair/review/reassignment/infrastructure history and other limits.
+This answer grants the limit amendment only, not execution approval or dispatch.
+
+## Q035 — existing-runner restart boundary, cycle-4 planner, 20261116
+
+Session: planner-4-3. Exact response time unavailable. The text-question interface
+returned the selected option as the raw operator response.
+
+### Question (verbatim submitted text)
+
+Q035 — The existing feature runner can skip currently retained W02, but its running process cannot load W04’s later repairs; its documentation projection can also omit W02’s unchanged guide. May the plan use a bounded restart boundary: execute only WORK with the existing feature runner, then start a fresh runner from the completed W04 worktree for CHECK/reviews/audit, returning to the feature runner after promotion? This preserves ownership and avoids patching main or assigning a hidden coordinator bootstrap.
+
+### Raw operator response (verbatim)
+
+Use the staged runner restart
+
+### Planner interpretation
+
+Use the existing feature runner only for WORK through ordinary next; stop at CHECK.
+Start a fresh process from the completed and committed W04 checkout for
+CHECK/reviews/audit using the same data directory, unchanged approved plan,
+ownership and consumed allowances. Return to a fresh feature runner after
+promotion for human retest. This is an explicit planned process boundary, not a
+main patch, hidden coordinator bootstrap or execution approval. Do not continue
+with the old in-memory engine.

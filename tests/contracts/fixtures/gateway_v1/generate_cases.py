@@ -10,7 +10,13 @@ import json
 import uuid
 from pathlib import Path
 
-from orch.contracts import GatewayEvent, GatewayRequest, GatewayResponse, GatewayStatus
+from orch.contracts import (
+    WATCH_SNAPSHOT_COLUMNS,
+    GatewayEvent,
+    GatewayRequest,
+    GatewayResponse,
+    GatewayStatus,
+)
 
 HERE = Path(__file__).resolve().parent
 RUN_ID = "run-1"
@@ -135,6 +141,52 @@ def legacy_status() -> dict:
     ], "stage-prepare")
 
 
+def watch_row(logical_id: str, attempt_id: str | None, output: str, *,
+              status_text: str = "done", checks: str = "ok") -> dict:
+    """One literal watch row with the nine declared cells in order."""
+    cells = [
+        logical_id, status_text, attempt_id or "—", "codex", "provider/model",
+        "12.5s", "2026-11-16 09:00:00 +08:00", checks, output,
+    ]
+    assert len(cells) == len(WATCH_SNAPSHOT_COLUMNS)
+    return {"logical_id": logical_id, "attempt_id": attempt_id, "cells": cells}
+
+
+def watch_status(rows: list[dict], watch_text: str) -> dict:
+    value = status()
+    value["watch_snapshot"] = {
+        "columns": list(WATCH_SNAPSHOT_COLUMNS), "rows": rows}
+    value["watch_text"] = watch_text
+    return value
+
+
+def watch_empty_status() -> dict:
+    """A row whose complete output is empty (zero preview lines)."""
+    return watch_status(
+        [watch_row("planner", "a1", "")],
+        "Agent   Status  Attempt  Output\nplanner done    a1       \n")
+
+
+def watch_five_line_status() -> dict:
+    """A row whose complete output is exactly five lines."""
+    lines = [f"working line {number}" for number in range(1, 6)]
+    return watch_status(
+        [watch_row("w01", "a1", "\n".join(lines))],
+        "Agent  Status  Attempt  Output\nw01    done    a1       "
+        + "\n                              ".join(lines) + "\n")
+
+
+def watch_over_five_line_status() -> dict:
+    """A row with more than five output lines, retained complete on the wire."""
+    lines = [f"trace line {number}" for number in range(1, 9)]
+    return watch_status(
+        [watch_row("w01", "a1", "\n".join(lines), checks="pass"),
+         watch_row("planner", None, "", status_text="idle")],
+        "Agent    Status  Attempt  Output\nw01      done    a1       "
+        + "\n                                ".join(lines)
+        + "\nplanner  idle    —\n")
+
+
 def receipt(name: str = "receipt") -> dict:
     return {"id": uid(name), "state": "complete", "original_response": {"ok": True}}
 
@@ -233,6 +285,12 @@ add("status_get_retry", case(
     "status_get_retry", "status.get", {}, retry_status()))
 add("status_get_legacy", case(
     "status_get_legacy", "status.get", {}, legacy_status()))
+add("status_get_watch_empty", case(
+    "status_get_watch_empty", "status.get", {}, watch_empty_status()))
+add("status_get_watch_five_lines", case(
+    "status_get_watch_five_lines", "status.get", {}, watch_five_line_status()))
+add("status_get_watch_over_five_lines", case(
+    "status_get_watch_over_five_lines", "status.get", {}, watch_over_five_line_status()))
 add("workflow_action_success", case(
     "workflow_action", "workflow.action", {"action": "next", "notes_document": None},
     {"status": status(), "receipt": receipt()}, revision=REVISION))
