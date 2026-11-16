@@ -3523,7 +3523,8 @@ class Engine:
                                model=model, timeout_seconds=self.feature.limits.worker_timeout_min * 60,
                                input_files=tuple(inputs), log_dir=log_dir,
                                writable_roots=(cwd, output.parent))
-        adapter = self.adapters["planner" if role == "planner" else "opencode"]
+        adapter_name = self.feature.models.adapter_for(role)
+        adapter = self.adapters["planner" if adapter_name == "codex" else "opencode"]
         def activity(event):
             info["activity"] = timestamp()
             # Process identities are journaled before waiting for agent completion.
@@ -4035,6 +4036,15 @@ class Engine:
             context += [Path(info["handover"]), within(self.plan, worker.instruction)]
             handover, _ = read_markdown(Path(info["handover"]), Handover)
             context += [within(Path(self.state.candidate["path"]), p) for p in handover.docs_changed if p.endswith(".md")]
+            for retained in handover.retained_docs:
+                source = within(Path(self.state.candidate["path"]), retained.path)
+                actual = _file_sha256(source)
+                if actual != retained.content_hash:
+                    self.event("retained_doc_mismatch", worker=worker.id,
+                               path=retained.path, expected=retained.content_hash,
+                               actual=actual)
+                    continue
+                context.append(source)
         for index, source in enumerate(context):
             text = source.read_text(encoding="utf-8")
             # Omit fenced snippets rather than supplying implementation excerpts to this role.
@@ -4346,6 +4356,57 @@ class Engine:
             self.git.promote_candidate(candidate, self.state.workspace.get("feature_head", self.record.base_sha))
             self.transition(stage="NOTIFY")
         elif stage == "NOTIFY":
+            from orch.accounting_audit import compute_audit, record_worker_continuation
+            record_worker_continuation(self.manifest, self.state)
+            self.save()
+            audit, audit_report = compute_audit(
+                self.store, self.state,
+                candidate_commit=(self.state.candidate or {}).get("sha") or "0" * 40)
+            self.event("accounting_audit", audit=audit.audit_id, result=audit.result,
+                       report=str(audit_report))
+            if audit.result != "clean":
+                self.event("accounting_integrity_concern", audit=audit.audit_id,
+                           result=audit.result,
+                           discrepancies=[item.kind for item in audit.discrepancies])
+            if audit.result == "discrepant":
+                from orch.accounting_audit import (
+                    investigation_inputs,
+                    investigation_state,
+                    record_investigation,
+                )
+
+                status, _record = investigation_state(self.store, self.state, audit)
+                if status == "absent":
+                    packet = investigation_inputs(self.store, self.state, audit)
+                    output = self.run_dir / "investigation.md"
+                    instruction = self.run_dir / "investigation-instruction.md"
+                    atomic_write(instruction, (
+                        "# Bounded accounting investigation\n\n"
+                        "Read the supplied evidence packet and write an investigation report. "
+                        "Never edit implementation, plans, counters, state or journal; never "
+                        "dispatch workers, waive checks or grant approval.\n\n"
+                        f"Evidence packet: {packet}\n\n"
+                        f"Write the report to: {output}\n"))
+                    self.event("audit_investigation_intent", audit=audit.audit_id,
+                               evidence_digest=audit.evidence_digest)
+                    try:
+                        await self.dispatch(
+                            "investigator", "investigator", instruction, output,
+                            Path(self.feature.target_project), inputs=[packet])
+                    except Exception as exc:
+                        self.event("audit_investigation_failed", audit=audit.audit_id,
+                                   reason=str(exc))
+                        raise
+                    attempt_id = (self.state.workers.get("investigator", {})
+                                  .get("attempt_id") or "investigator")
+                    record_investigation(self.store, self.state, audit,
+                                         attempt_id=attempt_id, output=output)
+                    self.event("audit_investigated", audit=audit.audit_id,
+                               output=str(output))
+                elif status == "pending":
+                    self.event("audit_investigation_pending",
+                               audit=audit.audit_id,
+                               evidence_digest=audit.evidence_digest)
             await self.finish_report("AWAITING_TEST")
             self.transition(phase="AWAITING_TEST")
             self.event("awaiting_human_test", report=str(self.plan / "report.md"))

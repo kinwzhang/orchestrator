@@ -34,6 +34,7 @@ Use step mode for controlled progression. Status and watch can run in another te
 ## Documentation
 
 - [Current local user guide](documentation/20261110_user_manual.md)
+- [Round-three operator guide: audit, lifecycle and local console](documentation/20261115_round_3_operator_guide.md)
 - [Detailed feature workflow](documentation/20261026_user_guide.md)
 - [Model-preference commands](documentation/20261030_model_preferences_cli.md)
 - [Lifecycle and review application](documentation/20261109_review_lifecycle_application.md)

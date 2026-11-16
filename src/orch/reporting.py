@@ -432,6 +432,297 @@ def render_status(state: RunState, *, plan_path, run_path, width: int = 100,
     return _render(parts, width)
 
 
+# ---------------------------------------------------------------------------
+# I9 observation projections: durable state and journal become typed status
+# ---------------------------------------------------------------------------
+
+_CANONICAL_STAGES = ("PLAN", "PREPARE", "WORK", "CHECK", "REVIEW", "MERGE", "NOTIFY")
+_COMPLETION_KINDS = {"agent_completed", "process_completed", "planning_exited",
+                     "review_role_completed"}
+_FAILURE_KINDS = {"agent_failed", "worker_check_failed", "planning_launch_failed"}
+_INTERRUPTION_KINDS = {"planning_interrupted", "interrupted_job_reconciled", "run_stopped"}
+
+
+def run_revision(state: RunState) -> str:
+    return f"run:{state.run_id}:{state.revision}"
+
+
+def _event_time(event: dict) -> str | None:
+    value = event.get("time")
+    return value if isinstance(value, str) else None
+
+
+def _events_for_attempt(events: list[dict], attempt_id: str) -> list[dict]:
+    return [event for event in events if event.get("attempt") == attempt_id]
+
+
+def _attempt_status(events: list[dict], attempt_id: str, fallback: str | None) -> str:
+    related = _events_for_attempt(events, attempt_id)
+    if any(event.get("kind") in _FAILURE_KINDS for event in related):
+        return "failed"
+    if any(event.get("kind") in _INTERRUPTION_KINDS for event in related):
+        return "interrupted"
+    if any(event.get("kind") in _COMPLETION_KINDS for event in related):
+        return "done"
+    return fallback or "running"
+
+
+def _completed_at(events: list[dict], attempt_id: str) -> str | None:
+    """Only a durable terminal event proves completion; never invent a time."""
+    for event in events:
+        if (event.get("attempt") == attempt_id
+                and event.get("kind") in _COMPLETION_KINDS | _FAILURE_KINDS | _INTERRUPTION_KINDS):
+            return _event_time(event)
+    return None
+
+
+def gateway_nodes(state: RunState, events: list[dict]) -> list:
+    from orch.contracts import GatewayNode
+
+    raw: list[dict] = []
+    stage_visits = 0
+    current: dict | None = None
+
+    def close(moment: str | None):
+        nonlocal current
+        if current is not None and current["completed_at"] is None:
+            current["completed_at"] = moment or current["started_at"]
+            current["state"] = "complete"
+        current = None
+
+    planned = any(event.get("agent") == "planner" for event in events) or state.phase in {
+        "DISCUSSING", "PLAN_READY", "APPROVED", "RUNNING", "AWAITING_TEST", "DONE"}
+    if planned:
+        visits = [event for event in events if event.get("agent") == "planner"
+                  and event.get("kind") in {"dispatch_intent", "process_started",
+                                            "planning_exited", "planning_interrupted"}]
+        started = next((_event_time(event) for event in visits
+                        if event.get("kind") in {"dispatch_intent", "process_started"}), None)
+        completed = next((_event_time(event) for event in reversed(visits)
+                          if event.get("kind") in {"planning_exited", "planning_interrupted"}), None)
+        state_name = "complete" if completed else ("running" if state.phase == "DISCUSSING"
+                                                   else "complete")
+        raw.append({
+            "id": "stage-plan", "parent_id": None, "visit_id": "plan-1", "attempt_id": None,
+            "stage": "PLAN", "kind": "stage", "state": state_name,
+            "started_at": started, "completed_at": completed,
+        })
+
+    for event in events:
+        if event.get("kind") != "transition":
+            continue
+        stage = event.get("stage")
+        if not isinstance(stage, str) or stage not in _CANONICAL_STAGES:
+            continue
+        moment = _event_time(event)
+        if current is not None and current["stage"] == stage:
+            continue
+        close(moment)
+        stage_visits += 1
+        current = {
+            "id": f"stage-{stage.lower()}-{stage_visits}",
+            "parent_id": None,
+            "visit_id": f"visit-{stage_visits}",
+            "attempt_id": None,
+            "stage": stage,
+            "kind": "stage",
+            "state": "running",
+            "started_at": moment,
+            "completed_at": None,
+        }
+        raw.append(current)
+
+    if current is None and state.stage in _CANONICAL_STAGES and not any(
+            item["kind"] == "stage" for item in raw):
+        stage_visits += 1
+        raw.append({
+            "id": f"stage-{state.stage.lower()}-{stage_visits}",
+            "parent_id": None, "visit_id": f"visit-{stage_visits}", "attempt_id": None,
+            "stage": state.stage, "kind": "stage", "state": "running",
+            "started_at": state.started_at, "completed_at": None,
+        })
+
+    nodes = [GatewayNode(**item) for item in raw]
+    active_stage = next((node for node in reversed(nodes) if node.state == "running"), None)
+
+    seen: dict[str, int] = {}
+    attempt_nodes = []
+    for event in events:
+        if event.get("kind") != "dispatch_intent":
+            continue
+        logical = event.get("agent")
+        attempt_id = event.get("attempt")
+        if not isinstance(logical, str) or not isinstance(attempt_id, str):
+            continue
+        seen[logical] = seen.get(logical, 0) + 1
+        kind = "retry" if seen[logical] > 1 else "attempt"
+        related = _events_for_attempt(events, attempt_id)
+        failed = any(item.get("kind") in _FAILURE_KINDS for item in related)
+        interrupted = any(item.get("kind") in _INTERRUPTION_KINDS for item in related)
+        complete = any(item.get("kind") in _COMPLETION_KINDS for item in related)
+        node_state = ("failed" if failed else "interrupted" if interrupted
+                      else "complete" if complete else "running")
+        attempt_nodes.append(GatewayNode(
+            id=f"attempt-{attempt_id}", parent_id=(active_stage.id if active_stage else None),
+            visit_id=f"attempt-{attempt_id}", attempt_id=attempt_id,
+            stage=event.get("role") or logical, kind=kind, state=node_state,
+            started_at=_event_time(event), completed_at=_completed_at(events, attempt_id)))
+    nodes.extend(attempt_nodes)
+
+    for event in events:
+        kind = event.get("kind")
+        if kind in _INTERRUPTION_KINDS:
+            nodes.append(GatewayNode(
+                id=f"interruption-{event.get('id')}",
+                parent_id=(active_stage.id if active_stage else None),
+                visit_id=f"interruption-{event.get('id')}",
+                attempt_id=event.get("attempt") if isinstance(event.get("attempt"), str) else None,
+                stage="INTERRUPTION", kind="interruption", state="interrupted",
+                started_at=_event_time(event), completed_at=_event_time(event)))
+        elif kind == "escalated":
+            nodes.append(GatewayNode(
+                id=f"failure-{event.get('id')}",
+                parent_id=(active_stage.id if active_stage else None),
+                visit_id=f"failure-{event.get('id')}", attempt_id=None,
+                stage="FAILURE", kind="failure", state="failed",
+                started_at=_event_time(event), completed_at=_event_time(event)))
+
+    visited = {node.stage for node in nodes if node.kind == "stage"}
+    for stage in _CANONICAL_STAGES:
+        if stage in visited:
+            continue
+        nodes.append(GatewayNode(
+            id=f"placeholder-{stage.lower()}", parent_id=None,
+            visit_id=f"placeholder-{stage.lower()}", attempt_id=None,
+            stage=stage, kind="placeholder", state="future",
+            started_at=None, completed_at=None))
+    return nodes
+
+
+def gateway_planner_sessions(state: RunState, events: list[dict]) -> list[dict]:
+    sessions: dict[str, dict] = {}
+    for event in events:
+        if event.get("agent") != "planner":
+            continue
+        attempt = event.get("attempt")
+        if not isinstance(attempt, str):
+            continue
+        entry = sessions.setdefault(attempt, {
+            "attempt_id": attempt, "started_at": None, "completed_at": None})
+        if (entry["started_at"] is None
+                and event.get("kind") in {"dispatch_intent", "process_started"}):
+            entry["started_at"] = _event_time(event)
+        if event.get("kind") in {"planning_exited", "planning_interrupted", "process_completed"}:
+            entry["completed_at"] = _event_time(event)
+    planner = state.workers.get("planner", {})
+    attempt_id = planner.get("attempt_id")
+    if isinstance(attempt_id, str) and attempt_id not in sessions:
+        sessions[attempt_id] = {
+            "attempt_id": attempt_id,
+            "started_at": planner.get("started_at"),
+            "completed_at": None,
+        }
+    for entry in sessions.values():
+        if (entry["completed_at"] is None and entry["attempt_id"] == attempt_id
+                and planner.get("status") in {"done", "failed", "interrupted"}):
+            entry["completed_at"] = _completed_at(events, attempt_id)
+        if entry["started_at"] is None:
+            entry["started_at"] = None
+    return [sessions[key] for key in sorted(sessions)]
+
+
+def gateway_agent_activity(state: RunState, events: list[dict]) -> list[dict]:
+    activity = []
+    for logical_id in sorted(state.workers):
+        info = state.workers[logical_id]
+        attempt_id = info.get("attempt_id")
+        if not isinstance(attempt_id, str):
+            continue
+        status = _attempt_status(events, attempt_id, info.get("status"))
+        if info.get("status") in {"interrupted", "failed"} and status == "running":
+            status = info["status"]
+        activity.append({
+            "logical_id": logical_id,
+            "attempt_id": attempt_id,
+            "status": status,
+            "started_at": info.get("started_at"),
+            "completed_at": _completed_at(events, attempt_id),
+        })
+    return activity
+
+
+def gateway_actions(state: RunState) -> list:
+    from orch.contracts import GatewayAction
+
+    actions = []
+    if state.phase in {"DRAFT", "DISCUSSING"}:
+        actions.append(GatewayAction(id="next", enabled=True))
+    elif state.phase == "PLAN_READY":
+        actions.append(GatewayAction(id="approve_execution", enabled=True))
+    elif state.phase in {"APPROVED", "RUNNING"}:
+        actions.append(GatewayAction(id="next", enabled=True))
+        actions.append(GatewayAction(id="pause", enabled=True))
+    elif state.phase == "AWAITING_TEST":
+        actions.append(GatewayAction(
+            id="accept_delivery", enabled=True, reason="Delivery acceptance is an explicit human action"))
+    elif state.phase in {"PAUSED", "ESCALATED"}:
+        actions.append(GatewayAction(
+            id="resume", enabled=bool(state.approved_hashes),
+            reason=(None if state.approved_hashes
+                    else "Execution approval is not recorded")))
+    else:
+        actions.append(GatewayAction(
+            id="reopen", enabled=True,
+            reason="Finished or aborted run; reopen with operator notes"))
+    return actions
+
+
+def gateway_status(state: RunState, *, events: list[dict], feature=None, closure=None,
+                   audit=None) -> object:
+    from orch.contracts import GatewayRun, GatewayStatus
+
+    events = events or []
+    audit_result = getattr(audit, "result", None) if audit is not None else None
+    closed = bool(closure and closure.get("finally_finished"))
+    accepted = bool(state.phase == "DONE" or (closure and closure.get("delivery_accepted")))
+    workspace = state.workspace or {}
+    run = GatewayRun(
+        id=state.run_id,
+        slug=state.slug,
+        project_root=str(workspace.get("repo") or Path.cwd()),
+        requirement_path=str(getattr(feature, "requirement", "") or
+                             Path(str(workspace.get("repo") or "")) / "requirement.md"),
+        original_target_ref=str(getattr(feature, "base_branch", "main")),
+        baseline_commit=str(workspace.get("base_sha") or "0" * 40),
+        phase=state.phase,
+        stage=state.stage,
+        revision=run_revision(state),
+        planning_ready=state.phase not in {"DRAFT", "DISCUSSING"},
+        execution_approved=bool(state.approved_hashes),
+        delivery_accepted=accepted,
+        finally_finished=closed,
+        blocked_reason=state.error if state.error else None,
+    )
+    open_issues = sum(1 for issue in state.issues.values()
+                      if issue.lifecycle not in {"finished"})
+    blocked = sum(1 for issue in state.issues.values()
+                  if issue.lifecycle in {"escalated", "ambiguous"})
+    nodes = gateway_nodes(state, events)
+    current = next((node for node in reversed(nodes)
+                    if node.kind == "stage" and node.state == "running"), None)
+    return GatewayStatus(
+        run=run,
+        actions=gateway_actions(state),
+        nodes=nodes,
+        current_node_id=current.id if current else None,
+        issues_summary={"open": open_issues, "blocked": blocked,
+                        "integrity": audit_result},
+        planner_sessions=gateway_planner_sessions(state, events),
+        agent_activity=gateway_agent_activity(state, events),
+        watch_text=f"{state.phase} / {state.stage}",
+    )
+
+
 def _metrics(value: dict, prefix: str = ""):
     for name, item in value.items():
         key = f"{prefix}.{name}" if prefix else name
