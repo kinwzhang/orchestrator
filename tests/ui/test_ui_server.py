@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
+import select
+import socket
+import subprocess
+import sys
+import textwrap
 import urllib.error
 import urllib.request
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -132,7 +139,6 @@ def test_markdown_renders_tables_and_code_as_literal_text():
 
 
 def test_ui_factory_accepts_shared_fake_cli_prefix(tmp_path, gateway_fake_cli):
-    from orch.ui import create_server
 
     handle = gateway_fake_cli("development_list_success")
     server = create_server(data_dir=tmp_path / "data", port=0,
@@ -155,3 +161,86 @@ def test_ui_factory_accepts_shared_fake_cli_prefix(tmp_path, gateway_fake_cli):
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def _serve_script(tmp_path: Path, port: int) -> str:
+    return textwrap.dedent(f"""
+        import sys
+        from pathlib import Path
+        from orch.ui.server import serve_ui
+        serve_ui(data_dir=Path({str(tmp_path / 'data')!r}), port={port},
+                 cli_argv_prefix=(sys.executable, "-c", "raise SystemExit(2)"))
+    """)
+
+
+def _read_announcement(process: subprocess.Popen, timeout: float = 15.0) -> str:
+    assert process.stdout is not None
+    ready, _, _ = select.select([process.stdout], [], [], timeout)
+    assert ready, "serve_ui did not announce its bound origin"
+    line = process.stdout.readline()
+    assert line, "serve_ui closed its announcement pipe without a line"
+    return line.strip()
+
+
+def test_serve_ui_announces_real_port_zero_origin_before_serving(tmp_path):
+    process = subprocess.Popen(
+        [sys.executable, "-c", _serve_script(tmp_path, 0)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp_path,
+    )
+    try:
+        line = _read_announcement(process)
+        match = re.fullmatch(r"orch ui listening on (http://127\.0\.0\.1:\d+)", line)
+        assert match, line
+        origin = match.group(1)
+        port = int(origin.rsplit(":", 1)[1])
+        assert port > 0
+        assert "token" not in line.lower()
+        with urllib.request.urlopen(origin + "/", timeout=10) as response:
+            page = response.read().decode("utf-8")
+            assert response.status == 200
+        token = re.search(r'name="orch-token" content="([^"]+)"', page).group(1)
+        assert token not in line
+        assert process.poll() is None, "serve_ui must keep serving after the announcement"
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+        if process.stdout:
+            process.stdout.close()
+        if process.stderr:
+            process.stderr.close()
+
+
+def test_serve_ui_announces_explicit_bound_port(tmp_path):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    process = subprocess.Popen(
+        [sys.executable, "-c", _serve_script(tmp_path, port)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp_path,
+    )
+    try:
+        line = _read_announcement(process)
+        assert line == f"orch ui listening on http://127.0.0.1:{port}"
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+        if process.stdout:
+            process.stdout.close()
+        if process.stderr:
+            process.stderr.close()
+
+
+def test_bind_failure_prints_no_success_url(tmp_path, capsys):
+    from orch.ui.server import serve_ui
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:
+        occupied.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen()
+        port = occupied.getsockname()[1]
+        with pytest.raises(OSError):
+            serve_ui(data_dir=tmp_path / "data", port=port,
+                     cli_argv_prefix=(sys.executable, "-c", "raise SystemExit(2)"))
+    captured = capsys.readouterr()
+    assert "listening on" not in captured.out
+    assert "http://" not in captured.out

@@ -61,17 +61,32 @@ def _write_settings(data_dir: Path, value: dict) -> None:
         json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def _status_response(cases: dict, operation: str) -> dict:
+def _status_response(cases: dict, operation: str, data_dir: Path) -> dict:
     role = os.environ.get("ORCH_FAKE_STATUS_CASE") or "success"
     case_id = role if role.startswith("status_get_") else f"status_get_{role}"
     case = cases.get(case_id)
     if case is None:
         case = cases["status_get_success"]
     golden = json.loads(json.dumps(case))
+    status_file = os.environ.get("ORCH_FAKE_STATUS_FILE")
+    if status_file:
+        golden["response"]["result"] = json.loads(
+            Path(status_file).read_text(encoding="utf-8"))
     watch_file = os.environ.get("ORCH_FAKE_WATCH_TEXT_FILE")
     if watch_file:
         golden["response"]["result"]["watch_text"] = Path(watch_file).read_text(
             encoding="utf-8")
+    if os.environ.get("ORCH_FAKE_WATCH_MUTATE_ON_REFRESH"):
+        counter = data_dir / "status-observations"
+        observations = int(counter.read_text(encoding="utf-8")) if counter.is_file() else 0
+        observations += 1
+        counter.write_text(str(observations), encoding="utf-8")
+        snapshot = golden["response"]["result"].get("watch_snapshot")
+        if snapshot and observations > 1:
+            for row in snapshot.get("rows", []):
+                cells = row.get("cells") or []
+                if cells:
+                    cells[-1] = f"{cells[-1]}\nrefresh observation {observations}"
     return golden
 
 
@@ -131,7 +146,7 @@ def main(argv: list[str]) -> int:
         marker.write_text("failed once", encoding="utf-8")
         golden = json.loads(json.dumps(cases["error_invalid_request"]))
     elif operation == "status.get":
-        golden = _status_response(cases, operation)
+        golden = _status_response(cases, operation, data_dir)
     else:
         case_id = CASE_BY_OPERATION.get(operation)
         if case_id is None:

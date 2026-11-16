@@ -4,6 +4,12 @@ const TOKEN = document.querySelector('meta[name="orch-token"]').content;
 const TERMINAL_STATES = new Set(["complete", "failed", "interrupted"]);
 const PLANNER_STAGES = new Set(["PLAN", "PLANNING", "QA"]);
 const nodeById = (nodes, id) => (nodes || []).find((node) => node.id === id) || null;
+const NODE_WIDTH = 232;
+const COLUMN_GAP = 26;
+const ROW_GAP = 62;
+const CANVAS_PAD = 18;
+const OUTPUT_PREVIEW_LINES = 5;
+const SVG_NS = "http://www.w3.org/2000/svg";
 
 const state = {
   developments: [],
@@ -31,6 +37,8 @@ const state = {
   streamController: null,
   streamCursor: null,
   clock: () => Date.now(),
+  refreshIntervalMs: 1000,
+  selectedSnapshot: null,
 };
 
 function uuid() {
@@ -219,63 +227,198 @@ async function refreshStatus() {
   state.status = status;
   state.revision = response.revision || status.run.revision;
   renderTimeline(status);
-  renderWatch(status.watch_text || "");
+  renderWatch(status);
   const label = `${status.run.stage} · ${status.run.phase}`;
   text(document.getElementById("development-status"), label);
   text(document.getElementById("header-status"), `${status.run.slug}: ${label}`);
+  text(document.getElementById("status-headline"), `${status.run.slug}: ${label}`);
   window.__orchTest.status = status;
 }
 
-function graphLevels(nodes) {
+function measureCausalLayout(nodes) {
   const known = new Set(nodes.map((node) => node.id));
-  const levels = new Map();
-  const pending = [...nodes];
-  let guard = nodes.length + 1;
-  while (pending.length && guard-- > 0) {
-    for (let index = pending.length - 1; index >= 0; index -= 1) {
-      const node = pending[index];
-      const parents = (node.predecessor_ids || []).filter((id) => known.has(id));
-      if (parents.every((id) => levels.has(id))) {
-        levels.set(node.id, parents.length ? Math.max(...parents.map((id) => levels.get(id))) + 1 : 0);
-        pending.splice(index, 1);
+  const parents = new Map();
+  for (const node of nodes) {
+    parents.set(node.id, Array.isArray(node.predecessor_ids)
+      ? node.predecessor_ids.filter((id) => known.has(id) && id !== node.id)
+      : null);
+  }
+  const primaryRoot = nodes.find((node) => Array.isArray(node.predecessor_ids)
+    && node.predecessor_ids.length === 0 && node.kind !== "placeholder") || null;
+  const ranks = new Map();
+  if (primaryRoot) {
+    ranks.set(primaryRoot.id, 0);
+    let changed = true;
+    let guard = nodes.length + 1;
+    while (changed && guard-- > 0) {
+      changed = false;
+      for (const node of nodes) {
+        if (ranks.has(node.id)) continue;
+        const edges = parents.get(node.id);
+        if (!edges || edges.length === 0) continue;
+        if (edges.every((id) => ranks.has(id))) {
+          ranks.set(node.id, Math.max(...edges.map((id) => ranks.get(id))) + 1);
+          changed = true;
+        }
       }
     }
   }
-  for (const node of pending) levels.set(node.id, 0);
-  return levels;
+  let nextUnlinkedRank = ranks.size ? Math.max(...ranks.values()) + 1 : 0;
+  for (const node of nodes) {
+    if (ranks.has(node.id)) continue;
+    ranks.set(node.id, nextUnlinkedRank);
+    nextUnlinkedRank += 1;
+  }
+  const rows = new Map();
+  for (const node of nodes) {
+    const rank = ranks.get(node.id);
+    if (!rows.has(rank)) rows.set(rank, []);
+    rows.get(rank).push(node);
+  }
+  // Assign a horizontal column to each linked node. A first child continues its
+  // parent's column; parallel siblings are spread into adjacent columns; a join
+  // sits at the mean of its prerequisites so its connectors visibly converge.
+  const columns = new Map();
+  const linked = new Set(ranks.keys());
+  const rankOrder = [...rows.keys()].sort((a, b) => a - b);
+  for (const rank of rankOrder) {
+    const row = rows.get(rank).filter((node) => linked.has(node.id));
+    if (!row.length) continue;
+    const desired = row.map((node) => {
+      if (primaryRoot && node.id === primaryRoot.id) return 0;
+      const edges = (parents.get(node.id) || []).filter((id) => columns.has(id));
+      if (!edges.length) return 0;
+      return edges.reduce((total, id) => total + columns.get(id), 0) / edges.length;
+    });
+    const order = row.map((node, index) => ({ node, desired: desired[index] }))
+      .sort((a, b) => (a.desired - b.desired)
+        || (nodes.indexOf(a.node) - nodes.indexOf(b.node)));
+    let previous = -Infinity;
+    for (const entry of order) {
+      const column = Math.max(entry.desired, previous + 1);
+      columns.set(entry.node.id, column);
+      previous = column;
+    }
+  }
+  const linkedColumns = [...columns.values()];
+  const anchor = linkedColumns.length
+    ? (Math.min(...linkedColumns) + Math.max(...linkedColumns)) / 2 : 0;
+  for (const node of nodes) {
+    if (!columns.has(node.id)) columns.set(node.id, anchor);
+  }
+  return { ranks, rows, parents, columns };
 }
 
-function relationLabel(node, index, nodes) {
-  const parents = node.predecessor_ids || [];
-  const successors = nodes.filter((other) => (other.predecessor_ids || []).includes(node.id));
+function relationLabel(node, index, nodes, linkedParents) {
+  const edges = linkedParents || [];
+  const successors = nodes.filter((other) => (other.predecessor_ids || []).includes(node.id)
+    && Array.isArray(other.predecessor_ids));
   const parts = [];
-  if (parents.length === 0) {
+  if (edges.length === 0) {
     if (node.kind === "placeholder") parts.push("Future placeholder; no evidence yet");
-    else if (index === 0) parts.push("Root of this snapshot; no predecessor");
-    else parts.push("Predecessor unavailable (legacy evidence gap)");
+    else if (!Array.isArray(node.predecessor_ids)) {
+      parts.push(index === 0
+        ? "Root of this snapshot; no predecessor"
+        : "Predecessor unavailable (legacy evidence gap)");
+    } else parts.push("No evidenced predecessor");
   } else {
-    parts.push(`${node.kind === "retry" ? "Retry after" : "Follows"}: ${parents.join(", ")}`);
+    parts.push(`${node.kind === "retry" ? "Retry after" : "Follows"}: ${edges.join(", ")}`);
   }
   if (successors.length > 1) parts.push(`Forks to ${successors.length} parallel nodes`);
-  if (parents.length > 1) parts.push(`Joins ${parents.length} predecessors`);
+  if (edges.length > 1) parts.push(`Joins ${edges.length} predecessors`);
   return parts.join(" · ");
+}
+
+function makeSvg(tag, attributes) {
+  const element = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attributes || {})) {
+    element.setAttribute(name, String(value));
+  }
+  return element;
+}
+
+function drawCausalEdges(layout, cards) {
+  const canvas = document.getElementById("timeline-canvas");
+  const svg = document.getElementById("timeline-edges");
+  svg.replaceChildren();
+  const defs = makeSvg("defs");
+  const marker = makeSvg("marker", {
+    id: "timeline-arrow", viewBox: "0 0 12 12", refX: 10, refY: 6,
+    markerWidth: 9, markerHeight: 9, orient: "auto-start-reverse",
+  });
+  marker.append(makeSvg("path", { class: "edge-arrowhead", d: "M0,0 L12,6 L0,12 z" }));
+  defs.append(marker);
+  svg.append(defs);
+
+  const origin = canvas.getBoundingClientRect();
+  const boxes = new Map();
+  for (const [id, card] of cards.entries()) {
+    const rect = card.getBoundingClientRect();
+    boxes.set(id, {
+      left: rect.left - origin.left, top: rect.top - origin.top,
+      width: rect.width, height: rect.height,
+    });
+  }
+  const arrowed = new Set();
+  let edgeCount = 0;
+  for (const node of state.status ? (state.status.nodes || []) : []) {
+    const edges = layout.parents.get(node.id) || [];
+    if (!edges.length || !layout.ranks.has(node.id)) continue;
+    for (const parentId of edges) {
+      const source = boxes.get(parentId);
+      const target = boxes.get(node.id);
+      if (!source || !target) continue;
+      if (!(layout.ranks.get(parentId) < layout.ranks.get(node.id))) continue;
+      const x1 = Math.round(source.left + source.width / 2);
+      const y1 = Math.round(source.top + source.height);
+      const x2 = Math.round(target.left + target.width / 2);
+      const y2 = Math.round(target.top);
+      if (y2 <= y1) continue;
+      const busY = Math.round(y1 + Math.max(14, (y2 - y1) / 2));
+      const path = makeSvg("path", {
+        class: "edge-path",
+        d: `M ${x1} ${y1} V ${busY} H ${x2} V ${y2 - 2}`,
+        "data-from": parentId,
+        "data-to": node.id,
+      });
+      if (!arrowed.has(node.id)) {
+        path.setAttribute("marker-end", "url(#timeline-arrow)");
+        arrowed.add(node.id);
+      }
+      svg.append(path);
+      edgeCount += 1;
+    }
+  }
+  window.__orchTest.edgeCount = edgeCount;
+  window.__orchTest.arrowCount = svg.querySelectorAll(".edge-path[marker-end]").length;
+  window.__orchTest.edgeEndpoints = [...svg.querySelectorAll(".edge-path")].map((path) => {
+    const box = path.getBBox();
+    return { from: path.dataset.from, to: path.dataset.to,
+      x1: box.x, x2: box.x + box.width, y1: box.y, y2: box.y + box.height };
+  });
 }
 
 function renderTimeline(status) {
   const timeline = document.getElementById("timeline");
+  const canvas = document.getElementById("timeline-canvas");
+  const scroll = document.getElementById("timeline-scroll");
   timeline.replaceChildren();
+  canvas.style.width = "0px";
+  canvas.style.height = "0px";
   const nodes = status.nodes || [];
   if (!nodes.length) {
     const empty = document.createElement("li");
     empty.className = "timeline-empty";
     empty.textContent = "No actual stage evidence is available yet.";
     timeline.append(empty);
+    canvas.style.width = "100%";
+    canvas.style.height = "140px";
     renderNodeDetail(null, status);
     return;
   }
-  const levels = graphLevels(nodes);
+  const layout = measureCausalLayout(nodes);
   if (!state.selectedNodeId || !nodeById(nodes, state.selectedNodeId)) {
-    state.selectedNodeId = status.current_node_id;
+    state.selectedNodeId = status.current_node_id || nodes[nodes.length - 1].id;
   }
   const selected = nodeById(nodes, state.selectedNodeId) || nodeById(nodes, status.current_node_id);
   if (selected) state.selectedNodeId = selected.id;
@@ -283,23 +426,43 @@ function renderTimeline(status) {
 
   const nextAction = (status.actions || []).find((action) => action.id === "next");
   const nowMs = state.clock();
+  const rowNodes = [...layout.rows.keys()].sort((a, b) => a - b)
+    .map((rank) => layout.rows.get(rank));
+  const columnValues = [...layout.columns.values()];
+  const minColumn = Math.min(...columnValues);
+  const maxColumn = Math.max(...columnValues);
+  const graphWidth = (maxColumn - minColumn) * (NODE_WIDTH + COLUMN_GAP) + NODE_WIDTH;
+  const requiredWidth = graphWidth + CANVAS_PAD * 2;
+  const availableWidth = Math.max(320, scroll.clientWidth - 2);
+  const canvasWidth = Math.max(requiredWidth, availableWidth);
+  const graphOffset = Math.max(CANVAS_PAD, Math.round((canvasWidth - graphWidth) / 2));
+  canvas.style.width = `${canvasWidth}px`;
+
+  const cards = new Map();
+  const items = new Map();
   nodes.forEach((node, index) => {
     const item = document.createElement("li");
     item.className = `timeline-node node-${node.state}`;
     item.dataset.nodeId = node.id;
     item.dataset.state = node.state;
     item.dataset.kind = node.kind;
-    item.dataset.depth = String(levels.get(node.id) || 0);
+    item.dataset.depth = String(layout.ranks.get(node.id));
     item.dataset.predecessorIds = (node.predecessor_ids || []).join(",");
-    item.style.setProperty("--node-depth", String(levels.get(node.id) || 0));
-    if ((node.predecessor_ids || []).length === 0 && index > 0 && node.kind !== "placeholder") {
+    item.style.setProperty("--node-depth", String(layout.ranks.get(node.id)));
+    if (!Array.isArray(node.predecessor_ids)) item.classList.add("node-legacy");
+    else if ((node.predecessor_ids || []).length === 0 && node.kind !== "placeholder") {
       item.classList.add("node-legacy");
     }
+    if (node.kind === "placeholder") item.classList.add("node-unlinked");
     if (status.current_node_id === node.id) item.classList.add("current");
     if (selected && selected.id === node.id) item.classList.add("selected");
 
     const card = document.createElement("div");
     card.className = "node-card";
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-pressed", String(Boolean(selected && selected.id === node.id)));
+    card.setAttribute("aria-label", `${node.stage} ${String(node.state).replaceAll("_", " ")}, select to inspect`);
     const label = document.createElement("span");
     label.className = "node-label";
     label.textContent = `${node.stage} — ${String(node.state).replaceAll("_", " ")}`;
@@ -308,7 +471,7 @@ function renderTimeline(status) {
     meta.textContent = `${node.kind} · ${node.attempt_id ? `attempt ${node.attempt_id}` : "stage visit"} · started ${localTime(node.started_at)} · ended ${localTime(node.completed_at)}`;
     const relation = document.createElement("span");
     relation.className = "node-relation";
-    relation.textContent = relationLabel(node, index, nodes);
+    relation.textContent = relationLabel(node, index, nodes, layout.parents.get(node.id));
     card.append(label, meta, relation);
 
     const elapsed = describeElapsed(node, nowMs);
@@ -339,17 +502,40 @@ function renderTimeline(status) {
       card.append(nextButton);
     }
 
-    item.append(card);
-    if ((node.predecessor_ids || []).length > 0) {
-      const connector = document.createElement("span");
-      connector.className = "edge-down";
-      connector.setAttribute("aria-hidden", "true");
-      connector.dataset.from = (node.predecessor_ids || []).join(",");
-      item.prepend(connector);
-    }
     card.addEventListener("click", () => selectNode(node));
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectNode(node);
+      }
+    });
+    item.append(card);
     timeline.append(item);
+    cards.set(node.id, card);
+    items.set(node.id, item);
   });
+
+  let y = CANVAS_PAD;
+  const positions = new Map();
+  for (const row of rowNodes) {
+    let height = 0;
+    for (const node of row) height = Math.max(height, items.get(node.id).offsetHeight);
+    row.forEach((node) => {
+      const column = layout.columns.get(node.id);
+      const left = graphOffset + Math.round((column - minColumn) * (NODE_WIDTH + COLUMN_GAP));
+      positions.set(node.id, { left, top: y });
+    });
+    y += height + ROW_GAP;
+  }
+  for (const [id, position] of positions.entries()) {
+    const item = items.get(id);
+    item.style.left = `${position.left}px`;
+    item.style.top = `${position.top}px`;
+  }
+  canvas.style.height = `${Math.max(160, y - ROW_GAP + CANVAS_PAD)}px`;
+  const svg = document.getElementById("timeline-edges");
+  svg.setAttribute("viewBox", `0 0 ${canvasWidth} ${Math.max(160, y - ROW_GAP + CANVAS_PAD)}`);
+  drawCausalEdges(layout, cards);
 
   const banner = document.getElementById("history-banner");
   banner.hidden = !state.pinnedNode;
@@ -359,6 +545,7 @@ function renderTimeline(status) {
   }
   renderNodeDetail(selected, status);
   window.__orchTest.selectedNodeId = state.selectedNodeId;
+  window.__orchTest.nodePositions = Object.fromEntries([...positions.entries()].map(([id, value]) => [id, { ...value }]));
 }
 
 function selectNode(node) {
@@ -438,36 +625,144 @@ function renderNodeDetail(node, status) {
   }
 }
 
-function renderWatch(watchText) {
-  const preview = document.getElementById("watch-preview");
-  preview.replaceChildren();
-  const raw = String(watchText || "").replace(/\r\n/g, "\n");
-  const all = raw.length ? raw.split("\n") : [];
-  while (all.length && all[all.length - 1] === "") all.pop();
-  text(document.getElementById("status-text"), raw);
-  if (all.length === 0) {
-    const row = document.createElement("div");
-    row.className = "watch-line";
-    row.textContent = "No watch output yet.";
-    preview.append(row);
+function previewOutput(value) {
+  const clean = String(value ?? "").replace(/\r\n/g, "\n");
+  if (!clean.length) {
+    const empty = document.createElement("span");
+    empty.className = "output-preview output-empty";
+    empty.textContent = "(no output)";
+    return { element: empty, empty: true, lines: 0 };
+  }
+  const lines = clean.split("\n");
+  while (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  const container = document.createElement("span");
+  container.className = "output-preview";
+  const shown = lines.length > OUTPUT_PREVIEW_LINES
+    ? lines.slice(0, OUTPUT_PREVIEW_LINES - 1) : lines;
+  shown.forEach((line, index) => {
+    if (index > 0) container.append(document.createTextNode("\n"));
+    container.append(document.createTextNode(line));
+  });
+  if (lines.length > OUTPUT_PREVIEW_LINES) {
+    container.append(document.createTextNode("\n"));
+    const marker = document.createElement("span");
+    marker.className = "output-marker";
+    marker.textContent = `… ${lines.length - shown.length} more lines; hover or focus for the complete frozen output`;
+    container.append(marker);
+  }
+  return { element: container, empty: false, lines: lines.length };
+}
+
+let overlayCloseTimer = null;
+
+function closeOutputOverlay() {
+  if (overlayCloseTimer) {
+    window.clearTimeout(overlayCloseTimer);
+    overlayCloseTimer = null;
+  }
+  const overlay = document.getElementById("output-overlay");
+  overlay.hidden = true;
+  overlay.dataset.frozen = "false";
+  state.selectedSnapshot = null;
+}
+
+function openOutputOverlay(cell) {
+  if (overlayCloseTimer) {
+    window.clearTimeout(overlayCloseTimer);
+    overlayCloseTimer = null;
+  }
+  const frozen = String(cell.dataset.fullOutput ?? "");
+  const overlay = document.getElementById("output-overlay");
+  if (overlay.dataset.frozen === "true" && overlay.dataset.source === cell.dataset.rowKey) {
     return;
   }
-  const limit = 5;
-  const lines = all.length > limit ? all.slice(0, limit - 1) : all;
-  for (const line of lines) {
-    const row = document.createElement("div");
-    row.className = "watch-line";
-    row.textContent = line;
-    preview.append(row);
+  state.selectedSnapshot = { rowKey: cell.dataset.rowKey, text: frozen };
+  overlay.dataset.frozen = "true";
+  overlay.dataset.source = cell.dataset.rowKey;
+  const pre = document.getElementById("output-overlay-text");
+  pre.textContent = frozen.length ? frozen : "(no output)";
+  const rect = cell.getBoundingClientRect();
+  overlay.hidden = false;
+  const width = Math.min(560, Math.max(240, window.innerWidth - 32));
+  overlay.style.width = `${width}px`;
+  overlay.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, rect.left))}px`;
+  const height = Math.min(window.innerHeight * 0.46, 320);
+  const top = rect.top > height + 16 ? rect.top - height - 8 : rect.bottom + 8;
+  overlay.style.top = `${Math.max(8, Math.min(window.innerHeight - 48, top))}px`;
+  window.__orchTest.overlayFrozen = frozen;
+}
+
+function scheduleOverlayClose() {
+  if (overlayCloseTimer) window.clearTimeout(overlayCloseTimer);
+  overlayCloseTimer = window.setTimeout(() => { closeOutputOverlay(); }, 160);
+}
+
+function renderWatch(status) {
+  const preview = document.getElementById("watch-preview");
+  preview.replaceChildren();
+  const snapshot = status ? status.watch_snapshot : null;
+  const raw = String((status && status.watch_text) || "").replace(/\r\n/g, "\n");
+  text(document.getElementById("status-text"), raw);
+  const rows = snapshot && Array.isArray(snapshot.rows) ? snapshot.rows : null;
+  const columns = snapshot && Array.isArray(snapshot.columns) ? snapshot.columns : null;
+  if (!rows || !columns) {
+    const unavailable = document.createElement("div");
+    unavailable.className = "watch-unavailable";
+    unavailable.textContent = "The structured watch table is unavailable for this older snapshot. The complete console watch text remains below.";
+    preview.append(unavailable);
+    window.__orchTest.watchTable = null;
+    return;
   }
-  if (all.length > limit) {
-    const row = document.createElement("div");
-    row.className = "watch-line truncation";
-    row.textContent = `… truncated: showing ${limit - 1} of ${all.length} lines; full output available below.`;
-    preview.append(row);
+  const wrap = document.createElement("div");
+  wrap.className = "watch-table-wrap";
+  const table = document.createElement("table");
+  table.id = "watch-table";
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  columns.forEach((column) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = column;
+    headRow.append(cell);
+  });
+  head.append(headRow);
+  table.append(head);
+  const body = document.createElement("tbody");
+  const outputIndex = columns.findIndex((column) => String(column).toLowerCase() === "output");
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    tr.dataset.logicalId = row.logical_id;
+    if (row.attempt_id) tr.dataset.attemptId = row.attempt_id;
+    (row.cells || []).forEach((value, index) => {
+      const cell = document.createElement("td");
+      if (index === outputIndex) {
+        cell.className = "output-cell";
+        cell.tabIndex = 0;
+        cell.dataset.rowKey = `${row.logical_id}:${row.attempt_id || ""}`;
+        cell.dataset.fullOutput = String(value ?? "");
+        cell.setAttribute("aria-label", `Complete output for ${row.logical_id}; focus to inspect`);
+        const previewValue = previewOutput(value);
+        cell.append(previewValue.element);
+        cell.addEventListener("mouseenter", () => openOutputOverlay(cell));
+        cell.addEventListener("focusin", () => openOutputOverlay(cell));
+        cell.addEventListener("mouseleave", () => scheduleOverlayClose());
+        cell.addEventListener("focusout", () => scheduleOverlayClose());
+        tr.dataset.outputLines = String(previewValue.lines);
+      } else {
+        cell.textContent = String(value ?? "");
+      }
+      tr.append(cell);
+    });
+    body.append(tr);
   }
-  window.__orchTest.watchLines = all.length;
-  window.__orchTest.watchShown = preview.querySelectorAll(".watch-line").length;
+  table.append(body);
+  wrap.append(table);
+  preview.append(wrap);
+  window.__orchTest.watchTable = {
+    columns: [...columns],
+    rows: rows.length,
+    outputLines: [...body.querySelectorAll("tr")].map((row) => Number(row.dataset.outputLines || 0)),
+  };
 }
 
 function pinHistory(node) {
@@ -504,7 +799,19 @@ function toggleRefresh() {
   button.textContent = "Stop refresh";
   state.refreshTimer = window.setInterval(() => {
     if (state.run) refreshStatus().catch((error) => showPopup(error));
-  }, 1000);
+  }, state.refreshIntervalMs);
+}
+
+function setStatusExpanded(expanded) {
+  const panel = document.getElementById("status-panel");
+  const toggle = document.getElementById("status-toggle");
+  panel.classList.toggle("expanded", expanded);
+  panel.classList.toggle("collapsed", !expanded);
+  toggle.setAttribute("aria-expanded", String(expanded));
+  text(document.getElementById("status-headline"), expanded
+    ? "Expanded; scroll the timeline while this stays capped at a quarter of the window"
+    : "Collapsed; open to inspect the watch table");
+  window.__orchTest.statusExpanded = expanded;
 }
 
 async function pickPath(kind, target) {
@@ -989,6 +1296,31 @@ function bind() {
   });
   document.getElementById("plan-save").addEventListener("click", savePlan);
   document.getElementById("settings-button").addEventListener("click", openSettings);
+  document.getElementById("status-toggle").addEventListener("click", () => {
+    const panel = document.getElementById("status-panel");
+    setStatusExpanded(!panel.classList.contains("expanded"));
+  });
+  document.getElementById("output-overlay").addEventListener("mouseenter", () => {
+    if (overlayCloseTimer) {
+      window.clearTimeout(overlayCloseTimer);
+      overlayCloseTimer = null;
+    }
+  });
+  document.getElementById("output-overlay").addEventListener("mouseleave", () => {
+    scheduleOverlayClose();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !document.getElementById("output-overlay").hidden) {
+      closeOutputOverlay();
+    }
+  });
+  window.addEventListener("resize", () => {
+    if (state.status) {
+      window.requestAnimationFrame(() => {
+        if (state.status) renderTimeline(state.status);
+      });
+    }
+  });
   document.getElementById("settings-close").addEventListener("click", () => {
     document.getElementById("settings-panel").hidden = true;
   });
@@ -1027,9 +1359,12 @@ window.__orchTest = {
   openDevelopment,
   refreshStatus,
   toggleRefresh,
+  setStatusExpanded,
+  closeOutputOverlay,
   showPopup,
   requestCounts: state.requestCounts,
   lastRequests: state.lastRequests,
+  refreshIntervalMs: state.refreshIntervalMs,
   setNow(value) {
     const fixed = value === null || value === undefined ? null : Date.parse(value);
     state.clock = fixed === null || Number.isNaN(fixed) ? () => Date.now() : () => fixed;

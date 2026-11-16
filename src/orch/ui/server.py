@@ -320,6 +320,11 @@ def serve_ui(
     server = create_server(
         data_dir=data_dir, host=host, port=port, cli_argv_prefix=cli_argv_prefix,
         test_harness_dir=test_harness_dir)
+    # Print only the reachable loopback origin, flushed before serving, so an
+    # operator or supervising process sees the real bound port (including an
+    # allocated port when zero was requested). The one-time access token is
+    # never announced here or placed in the URL.
+    print(f"orch ui listening on {server.origin}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
