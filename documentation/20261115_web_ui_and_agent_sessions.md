@@ -30,16 +30,37 @@ New Development uses the native Fedora picker for the project folder and the
 requirement Markdown, then offers Start planning Q&A. It does not substitute a browser
 directory tree or file upload for the native picker.
 
-Within a development, the timeline shows actual stage visits, attempts, retries,
-failures and interruptions. Future placeholders are grey, completed work is green,
-active work is blue, failed or interrupted work is orange and human-action gates are
-red. Every node also states its condition in text, so colour is never the only signal.
-Selecting an earlier node pins that historical view; a Return action resumes the
-current stage and refresh never silently follows history.
+Within a development, the timeline is a top-to-bottom causal graph rather than a row
+of cards. A vertical axis carries directed arrows between nodes, and the display shows
+actual stage visits, attempts, retries, failures and interruptions. Forked work sits
+side by side on the axis and joins are marked explicitly; a retry visibly follows its
+own failed attempt instead of an unrelated neighbour. When causal evidence is missing
+from older records, the gap is labelled as unavailable and is not linked by array
+position. Future placeholders are grey, completed work is green, active work is blue,
+failed or interrupted work is orange and human-action gates are red. Every node also
+states its condition in text, so colour is never the only signal.
 
-The status area shows the orch status text. Refresh is off by default, runs every
-second when started, and only observes status. The Next button issues exactly one
-normal orch next action and never approves or accepts on the operator's behalf.
+Selecting a node opens that node's retained activity and output references. Selecting
+an earlier node pins that historical view; the Return action resumes the current node,
+and refresh never silently follows history. Chat, Save and Send appear only when the
+selected current node is the planner or a human-feedback node that accepts input.
+Other agent nodes show their permitted activity and output without input controls, and
+no unrelated stream stays visible.
+
+The development name carries an auto-updating status label. Its preview uses the watch
+output and shows at most five logical lines; longer output ends with a visible
+truncation marker and the complete text stays available in an expandable section.
+Refresh is off by default, runs every second when started, and only observes status.
+
+Next appears under the current selected node only when the authoritative next action
+is enabled. Completed, historical, placeholder and blocked nodes never offer an
+actionable Next. One click issues exactly one ordinary next request with the current
+revision; a stale rejection refreshes the view without retrying the action. Non-planner
+nodes show an evidenced elapsed duration: it freezes when the node completes, derives
+from the UTC start while active, and reads unavailable when timestamps are missing or
+would be negative. Planner nodes show start and end timestamps only, with no elapsed
+counter. The panel shows a left arrow while expanded and a right arrow while collapsed,
+keeps its accessible name and expanded state, and remains width-adjustable.
 
 ## Questions, editing and approval
 
@@ -71,7 +92,19 @@ chosen. Settings changes apply to future agent summons only, leave a running att
 unchanged and require approval again through the existing approval-hash rules.
 
 The archive destination is chosen with the native directory picker. It is an external
-host path, not a path inside the delivered project.
+host path, not a path inside the delivered project. A global archive destination can be
+saved even when no development is selected; it does not require a run entry and is
+reloaded the next time Settings opens. A cancelled picker changes nothing, and stale
+revisions or unusable destinations produce an actionable typed error without a partial
+configuration write.
+
+A new development is offered only after both native picks exist. Its slug is derived
+from the requirement file name as a nonempty lowercase hyphenated identifier: numeric
+prefixes are kept, underscores and other separators become hyphens, and an existing
+slug gains a numeric suffix. The selected absolute paths are never rewritten. Retrying
+the same failed creation reuses the same request identity, so one click sequence cannot
+create two runs or two planning conversations. Missing or cancelled inputs create no
+partial run.
 
 ## Agent sessions and the independent broker
 
@@ -129,9 +162,14 @@ model catalogs, exact resume, fallback-with-retained-records, busy parking, cred
 redaction, retained exchange limits, real exit acknowledgment, native picker argument
 and cancellation behaviour, loopback token and origin rejection, gateway proxying and
 error mapping, safe Markdown rendering, and real Chrome DOM scenarios for the shell,
-timeline, refresh, history, new development, chat save and send, settings discovery
-and capability-failure blocking. Tests use stub adapters and golden gateway fixtures;
-no live or paid model call is made.
+vertical causal graph at narrow and wide widths, fork and join markers, retry and
+legacy-gap presentation, node selection and interaction visibility, pinned history
+across refresh, Next placement and request count, elapsed-time rules including the
+planner exception, zero/five/more-than-five line watch previews, collapse arrows and
+panel resizing, global archive save and reload without a selected development,
+valid slug generation and collision handling, unchanged absolute paths, and retry
+identity reuse. Tests use stub adapters and golden gateway fixtures; no live or paid
+model call is made.
 
 No Windows UI verification is claimed from Fedora. Native desktop picker usability and
 the visual appearance of the page remain operator acceptance evidence rather than

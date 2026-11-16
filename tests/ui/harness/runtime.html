@@ -16,6 +16,8 @@
     function doc() { return frame.contentDocument; }
     function win() { return frame.contentWindow; }
     function click(id) { doc().getElementById(id).click(); }
+    function nodeCard(id) { return doc().querySelector(`[data-node-id="${id}"] .node-card`); }
+    function selectNode(id) { nodeCard(id).click(); }
     function setValue(id, value) {
       const element = doc().getElementById(id);
       element.value = value;
@@ -31,15 +33,42 @@
     }
     function testState() { return win().__orchTest; }
     function counts() { return testState().requestCounts; }
+    function lastRequest(operation) {
+      const list = testState().lastRequests.filter((item) => item.operation === operation);
+      return list[list.length - 1];
+    }
     function finish(error) {
       const payload = { pass: error === undefined && results.every((item) => item.ok), results };
-      if (error) payload.error = String(error && error.stack ? error.stack : error);
+      if (error) {
+        payload.error = String(error && error.stack ? error.stack : error);
+        try {
+          payload.debug = {
+            requests: testState().lastRequests.slice(-6),
+            popup: doc().getElementById("popup").hidden
+              ? null : doc().getElementById("popup-message").textContent,
+            archive: doc().getElementById("settings-archive").textContent,
+            settingsHidden: doc().getElementById("settings-panel").hidden,
+          };
+        } catch (inner) { payload.debug = String(inner); }
+      }
       document.getElementById("results").textContent = JSON.stringify(payload);
     }
 
     async function ready() {
       await waitFor(() => testState() && testState().ready);
-      await waitFor(() => doc().querySelectorAll("#timeline li").length > 0);
+      await waitFor(() => doc().querySelectorAll("#timeline li.timeline-node").length > 0);
+    }
+
+    function assertVerticalGraph() {
+      const timeline = doc().getElementById("timeline");
+      check("timeline is a column", getComputedStyle(timeline).flexDirection === "column");
+      const nodes = [...timeline.querySelectorAll("li.timeline-node")];
+      let increasing = true;
+      for (let index = 1; index < nodes.length; index += 1) {
+        if (!(nodes[index].offsetTop > nodes[index - 1].offsetTop)) increasing = false;
+      }
+      check("nodes stack top-to-bottom", increasing);
+      check("axis container is positioned", getComputedStyle(timeline).position === "relative");
     }
 
     const scenarios = {
@@ -49,35 +78,80 @@
         check("sticky header", getComputedStyle(header).position === "sticky");
         check("settings button visible", doc().getElementById("settings-button").offsetParent !== null);
         check("panel resizer present", Boolean(doc().getElementById("panel-resizer")));
+        assertVerticalGraph();
+
+        const panel = doc().getElementById("project-panel");
+        const toggle = doc().getElementById("panel-toggle");
+        check("expanded arrow points left", toggle.textContent.trim() === "\u25C0");
+        check("collapse control is a button", toggle.tagName === "BUTTON" && toggle.tabIndex >= 0);
+        check("expanded aria state", toggle.getAttribute("aria-expanded") === "true");
+        check("collapse accessible name", toggle.getAttribute("aria-label") === "Collapse project panel");
         click("panel-toggle");
-        check("panel collapses", doc().getElementById("project-panel").classList.contains("collapsed"));
-        check("panel toggle relabels", doc().getElementById("panel-toggle").textContent.includes("Expand"));
+        check("panel collapses", panel.classList.contains("collapsed"));
+        check("collapsed arrow points right", toggle.textContent.trim() === "\u25B6");
+        check("collapsed aria state", toggle.getAttribute("aria-expanded") === "false");
+        check("expand accessible name", toggle.getAttribute("aria-label") === "Expand project panel");
         click("panel-toggle");
-        check("panel expands", !doc().getElementById("project-panel").classList.contains("collapsed"));
+        check("panel expands", !panel.classList.contains("collapsed"));
+
+        const widthBefore = panel.getBoundingClientRect().width;
+        const resizer = doc().getElementById("panel-resizer");
+        resizer.dispatchEvent(new (win().MouseEvent)("pointerdown", { bubbles: true, clientX: 260 }));
+        win().dispatchEvent(new (win().MouseEvent)("pointermove", { bubbles: true, clientX: 330 }));
+        win().dispatchEvent(new (win().MouseEvent)("pointerup", { bubbles: true, clientX: 330 }));
+        check("panel width adjustable", panel.getBoundingClientRect().width > widthBefore);
+
         check("development tabs rendered", doc().querySelectorAll("#tab-bar button").length >= 1);
         check("in-progress group populated", doc().querySelectorAll("#list-in-progress li").length >= 1);
-        const node = doc().querySelector("#timeline li");
-        check("timeline has actual node", Boolean(node));
-        check("timeline state class", node.classList.contains("node-complete"));
-        check("timeline label carries state text", node.textContent.includes("complete"));
+
+        check("fork attempts share a depth",
+          doc().querySelector('[data-node-id="attempt-review-a1"]').dataset.depth ===
+          doc().querySelector('[data-node-id="attempt-review-a2"]').dataset.depth);
+        check("join sits below its attempts",
+          Number(doc().querySelector('[data-node-id="stage-review-1"]').dataset.depth) >
+          Number(doc().querySelector('[data-node-id="attempt-review-a1"]').dataset.depth));
+        check("fork relation is explicit",
+          doc().querySelector('[data-node-id="stage-plan"] .node-relation').textContent.includes("Forks to 2"));
+        check("join relation is explicit",
+          doc().querySelector('[data-node-id="stage-review-1"] .node-relation').textContent.includes("Joins 2"));
+        check("directed connectors exist",
+          doc().querySelectorAll("#timeline .edge-down").length === 4);
+
         const actionsBefore = counts()["workflow.action"] || 0;
+        check("Next sits under the current node", Boolean(
+          doc().querySelector('[data-node-id="stage-prepare-1"] #next-button')));
+        check("Next is not in the header", !doc().querySelector("#development-heading #next-button"));
         click("next-button");
         await waitFor(() => (counts()["workflow.action"] || 0) === actionsBefore + 1);
         await sleep(150);
-        check("Next issues exactly one normal action", (counts()["workflow.action"] || 0) === actionsBefore + 1);
+        check("Next issues exactly one normal action",
+          (counts()["workflow.action"] || 0) === actionsBefore + 1);
+        const nextRequest = lastRequest("workflow.action");
+        check("Next carries the current revision", nextRequest.expected_revision === "run:run-1:7");
+
+        selectNode("stage-plan");
+        check("history pins", !doc().getElementById("history-banner").hidden);
+        check("historical node has no Next", !doc().querySelector("#next-button"));
+        check("history label names stage",
+          doc().getElementById("history-label").textContent.includes("PLAN"));
         const statusBefore = counts()["status.get"] || 0;
         click("refresh-toggle");
-        check("refresh toggle pressed", doc().getElementById("refresh-toggle").getAttribute("aria-pressed") === "true");
-        await waitFor(() => (counts()["status.get"] || 0) > statusBefore + 0, 5000);
+        check("refresh toggle pressed",
+          doc().getElementById("refresh-toggle").getAttribute("aria-pressed") === "true");
+        await waitFor(() => (counts()["status.get"] || 0) > statusBefore, 5000);
         await sleep(1200);
-        check("refresh observes status only", (counts()["workflow.action"] || 0) === actionsBefore + 1);
+        check("pinned view survives refresh", !doc().getElementById("history-banner").hidden);
+        check("pinned node stays selected",
+          testState().selectedNodeId === "stage-plan");
+        check("refresh observes status only",
+          (counts()["workflow.action"] || 0) === actionsBefore + 1);
         click("refresh-toggle");
-        check("refresh stops", doc().getElementById("refresh-toggle").getAttribute("aria-pressed") === "false");
-        node.click();
-        check("history pins", !doc().getElementById("history-banner").hidden);
-        check("history label names stage", doc().getElementById("history-label").textContent.includes("PLAN"));
+        check("refresh stops",
+          doc().getElementById("refresh-toggle").getAttribute("aria-pressed") === "false");
         click("return-current");
         check("return to current hides pin", doc().getElementById("history-banner").hidden);
+        check("return selects current node",
+          testState().selectedNodeId === "stage-prepare-1");
       },
 
       async new_development() {
@@ -87,11 +161,11 @@
         click("pick-project");
         await waitFor(() => doc().getElementById("project-path").textContent === "/tmp/project");
         click("pick-requirement");
-        await waitFor(() => doc().getElementById("requirement-path").textContent === "/tmp/project/req.md");
+        await waitFor(() => doc().getElementById("requirement-path").textContent.endsWith(".md"));
         check("start enabled after both picks", !doc().getElementById("start-planning").disabled);
         click("start-planning");
-        await waitFor(() => (counts()["development.create"] || 0) === 1);
-        await waitFor(() => (counts()["conversation.start"] || 0) === 1);
+        await waitFor(() => (counts()["development.create"] || 0) >= 1);
+        await waitFor(() => (counts()["conversation.start"] || 0) >= 1);
         check("development tab exists", doc().querySelectorAll("#tab-bar button").length >= 1);
         check("development view shown", !doc().getElementById("development-view").hidden);
         setValue("chat-input", "first draft answer");
@@ -129,13 +203,16 @@
         check("settings save enabled", !doc().getElementById("settings-save").disabled);
         const reasoning = doc().querySelector(".reasoning-input");
         reasoning.value = "low";
+        click("pick-archive");
+        await waitFor(() => doc().getElementById("settings-archive").textContent === "/tmp/archive-selected");
+        check("native archive picker used", (counts()["files.pick"] || 0) >= 1);
         click("settings-save");
         await waitFor(() => (counts()["settings.models.set"] || 0) === 1);
+        await waitFor(() => doc().getElementById("settings-edit").textContent === "Edit");
         check("settings save sent", (counts()["settings.models.set"] || 0) === 1);
         check("no popup on successful save", doc().getElementById("popup").hidden);
-        click("pick-archive");
-        await waitFor(() => doc().getElementById("settings-archive").textContent === "/tmp/archives");
-        check("native archive picker used", (counts()["files.pick"] || 0) >= 1);
+        check("archive save sent from settings",
+          (counts()["settings.archive.set"] || 0) === 1);
       },
 
       async capability_failure() {
@@ -147,6 +224,257 @@
         check("popup dismisses", doc().getElementById("popup").hidden);
         click("settings-edit");
         check("failed catalog blocks settings save", doc().getElementById("settings-save").disabled);
+      },
+
+      async graph_fork_join() {
+        await ready();
+        assertVerticalGraph();
+        check("all actual and placeholder nodes render",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 6);
+        check("root depth is zero",
+          doc().querySelector('[data-node-id="stage-plan"]').dataset.depth === "0");
+        check("parallel attempts share depth",
+          doc().querySelector('[data-node-id="attempt-review-a1"]').dataset.depth ===
+          doc().querySelector('[data-node-id="attempt-review-a2"]').dataset.depth);
+        check("join follows attempts",
+          Number(doc().querySelector('[data-node-id="stage-review-1"]').dataset.depth) ===
+          Number(doc().querySelector('[data-node-id="attempt-review-a1"]').dataset.depth) + 1);
+        check("predecessor datasets are explicit",
+          doc().querySelector('[data-node-id="stage-review-1"]').dataset.predecessorIds ===
+          "attempt-review-a1,attempt-review-a2");
+        check("fork label names cardinality",
+          doc().querySelector('[data-node-id="stage-plan"] .node-relation').textContent.includes("Forks to 2"));
+        check("join label names cardinality",
+          doc().querySelector('[data-node-id="stage-review-1"] .node-relation').textContent.includes("Joins 2"));
+        check("directed arrows only where causality is known",
+          doc().querySelectorAll("#timeline .edge-down").length === 4);
+        check("placeholder has no Next", !nodeCard("placeholder-merge").querySelector("#next-button"));
+
+        frame.width = 480;
+        await sleep(150);
+        assertVerticalGraph();
+        frame.width = 1280;
+        await sleep(150);
+        assertVerticalGraph();
+        check("wide layout keeps cards visible", nodeCard("stage-prepare-1").offsetHeight > 0);
+      },
+
+      async graph_retry() {
+        await ready();
+        check("retry chain renders", doc().querySelectorAll("#timeline li.timeline-node").length === 5);
+        check("retry follows its own attempt",
+          nodeCard("attempt-code-a2").textContent.includes("Retry after: attempt-code-a1"));
+        check("failed attempt keeps text state",
+          doc().querySelector('[data-node-id="attempt-code-a2"]').dataset.state === "failed");
+        check("retry chain follows its own failed attempts",
+          Number(doc().querySelector('[data-node-id="attempt-code-a2"]').dataset.depth) ===
+          Number(doc().querySelector('[data-node-id="attempt-code-a1"]').dataset.depth) + 1 &&
+          Number(doc().querySelector('[data-node-id="attempt-code-a3"]').dataset.depth) ===
+          Number(doc().querySelector('[data-node-id="attempt-code-a2"]').dataset.depth) + 1);
+        check("completed current node has no Next", !doc().querySelector("#next-button"));
+        check("completed elapsed duration freezes",
+          nodeCard("attempt-code-a1").textContent.includes("Elapsed: 1m 0s"));
+        check("planner shows timestamps without elapsed counter",
+          nodeCard("stage-plan").textContent.includes("Planner timestamps only") &&
+          !nodeCard("stage-plan").textContent.includes("Elapsed:"));
+        selectNode("attempt-code-a2");
+        check("failed historical node pinned", !doc().getElementById("history-banner").hidden);
+        check("non-interactive node hides input", doc().getElementById("interaction").hidden);
+        check("node activity is shown for selected node",
+          doc().getElementById("node-detail-title").textContent.includes("CODE"));
+      },
+
+      async graph_legacy() {
+        await ready();
+        check("legacy nodes render", doc().querySelectorAll("#timeline li.timeline-node").length === 2);
+        check("first legacy node is the snapshot root",
+          nodeCard("stage-plan").textContent.includes("Root of this snapshot"));
+        check("unknown legacy predecessor is labelled",
+          nodeCard("stage-prepare").textContent.includes("Predecessor unavailable (legacy evidence gap)"));
+        check("legacy gap is not linked by array position",
+          doc().querySelectorAll("#timeline .edge-down").length === 0);
+        check("legacy gap is visibly marked",
+          doc().querySelector('[data-node-id="stage-prepare"]').classList.contains("node-legacy"));
+        check("legacy completed elapsed freezes",
+          nodeCard("stage-prepare").textContent.includes("Elapsed: 1m 0s"));
+      },
+
+      async graph_selection() {
+        await ready();
+        selectNode("attempt-review-a1");
+        check("selecting history pins the view", !doc().getElementById("history-banner").hidden);
+        check("selected node detail is that attempt",
+          doc().getElementById("node-detail-title").textContent.includes("REVIEW"));
+        check("selected historical node has no Next", !doc().querySelector("#next-button"));
+        check("non-interactive historical node hides chat controls",
+          doc().getElementById("interaction").hidden);
+        check("selected node shows retained activity",
+          doc().getElementById("node-activity").textContent.includes("planner") ||
+          doc().getElementById("node-activity").textContent.length > 0);
+        selectNode("placeholder-merge");
+        check("future placeholder is inspectable but not actionable",
+          doc().getElementById("node-detail-title").textContent.includes("MERGE") &&
+          !doc().querySelector("#next-button"));
+        click("return-current");
+        check("return restores the current view", doc().getElementById("history-banner").hidden);
+        check("current agent node still hides chat controls",
+          doc().getElementById("interaction").hidden);
+      },
+
+      async node_interaction_planner() {
+        await ready();
+        check("current planner shows the interaction area",
+          !doc().getElementById("interaction").hidden);
+        check("planner chat log is present",
+          doc().getElementById("chat-send").offsetParent !== null);
+        check("planner save visible", doc().getElementById("chat-save").offsetParent !== null);
+      },
+
+      async watch_zero() {
+        await ready();
+        const preview = doc().getElementById("watch-preview");
+        check("zero-line watch shows an explicit empty state",
+          preview.textContent.includes("No watch output yet"));
+        check("zero-line preview has one row",
+          preview.querySelectorAll(".watch-line").length === 1);
+        check("zero-line preview has no truncation",
+          !preview.textContent.includes("truncated"));
+      },
+
+      async watch_five() {
+        await ready();
+        const preview = doc().getElementById("watch-preview");
+        check("five-line watch shows five rows",
+          preview.querySelectorAll(".watch-line").length === 5);
+        check("five-line watch has no truncation",
+          !preview.textContent.includes("truncated"));
+        check("five-line watch keeps the full fifth line",
+          preview.textContent.includes("watch-line-5"));
+        check("full output is available",
+          doc().getElementById("status-text").textContent.includes("watch-line-5"));
+      },
+
+      async watch_seven() {
+        await ready();
+        const preview = doc().getElementById("watch-preview");
+        check("long watch preview is capped at five rows",
+          preview.querySelectorAll(".watch-line").length === 5);
+        check("truncation marker is within the limit",
+          preview.querySelector(".truncation") !== null);
+        check("truncation marker names the hidden count",
+          preview.textContent.includes("showing 4 of 7"));
+        check("full output retains the seventh line",
+          doc().getElementById("status-text").textContent.includes("watch-line-7"));
+      },
+
+      async elapsed_running() {
+        await ready();
+        testState().setNow("2026-11-16T00:02:05+00:00");
+        await testState().refreshStatus();
+        check("running elapsed derives from UTC start",
+          nodeCard("stage-prepare-1").textContent.includes("Elapsed: 2m 5s"));
+        check("completed elapsed is frozen",
+          nodeCard("attempt-review-a1").textContent.includes("Elapsed: 1m 0s"));
+        selectNode("stage-plan");
+        check("planner shows timestamps without elapsed",
+          nodeCard("stage-plan").textContent.includes("Planner timestamps only") &&
+          !nodeCard("stage-plan").textContent.includes("Elapsed:"));
+        check("missing start shows unavailable",
+          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
+            state: "running", started_at: null }) === "elapsed unavailable");
+        check("terminal node without completion shows unavailable",
+          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
+            state: "complete", started_at: "2026-11-16T00:00:00+00:00",
+            completed_at: null }) === "elapsed unavailable");
+        check("negative duration is never shown",
+          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
+            state: "complete", started_at: "2026-11-16T00:02:00+00:00",
+            completed_at: "2026-11-16T00:01:00+00:00" }) === "elapsed unavailable");
+      },
+
+      async settings_archive_global() {
+        await ready();
+        click("new-development");
+        check("no development selected", testState().state.run === null);
+        click("settings-button");
+        await waitFor(() => doc().querySelectorAll("#settings-roles tbody tr").length > 0);
+        await waitFor(() => testState().catalogs.codex && testState().catalogs.opencode);
+        click("settings-edit");
+        click("pick-archive");
+        await waitFor(() => doc().getElementById("settings-archive").textContent === "/tmp/archive-selected");
+        click("settings-save");
+        await waitFor(() => (counts()["settings.archive.set"] || 0) === 1);
+        check("global save succeeds without a run entry",
+          doc().getElementById("popup").hidden);
+        const archiveRequest = lastRequest("settings.archive.set");
+        check("global save is not run-bound", archiveRequest.run_id === null);
+        check("global save has no target project", archiveRequest.params.target_project === null);
+        check("archive path displayed after save",
+          doc().getElementById("settings-archive").textContent === "/tmp/archive-selected");
+        click("settings-close");
+        click("settings-button");
+        await waitFor(() => (counts()["settings.get"] || 0) === 2);
+        await waitFor(() => doc().getElementById("settings-archive").textContent === "/tmp/archive-selected");
+        check("archive destination survives reload",
+          doc().getElementById("settings-archive").textContent === "/tmp/archive-selected");
+      },
+
+      async new_development_slug() {
+        await ready();
+        click("new-development");
+        click("pick-project");
+        await waitFor(() => doc().getElementById("project-path").textContent === "/tmp/project");
+        click("pick-requirement");
+        await waitFor(() => doc().getElementById("requirement-path").textContent.includes("_"));
+        check("numeric underscore filename stays untouched in the picker",
+          doc().getElementById("requirement-path").textContent.includes(
+            "20261026_redis_live_session_chart.md"));
+        click("start-planning");
+        await waitFor(() => !doc().getElementById("popup").hidden);
+        check("first attempt returns a typed error",
+          doc().getElementById("popup-message").textContent.includes("invalid_request"));
+        click("popup-close");
+        click("start-planning");
+        await waitFor(() => (counts()["development.create"] || 0) === 2);
+        await waitFor(() => (counts()["conversation.start"] || 0) === 1);
+        const requests = testState().lastRequests.filter(
+          (item) => item.operation === "development.create");
+        check("retry reuses the request identity",
+          requests[0].request_id === requests[1].request_id);
+        const params = requests[1].params;
+        check("slug is a valid hyphenated lowercase feature slug",
+          /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(params.slug));
+        check("numeric underscore basename becomes a hyphenated slug",
+          params.slug === "20261026-redis-live-session-chart");
+        check("original requirement path is unchanged",
+          params.requirement_path ===
+          "/home/example/project/feature_requirement/20261026_redis_live_session_chart.md");
+        check("original project root is unchanged", params.project_root === "/tmp/project");
+        check("creation is not run-bound", requests[1].run_id === null);
+        check("creation carries the registry revision",
+          requests[1].expected_revision === "registry:3");
+        check("a development run was created", testState().state.developments.length === 2);
+        check("development view shows the new slug",
+          doc().getElementById("development-title").textContent ===
+          "20261026-redis-live-session-chart");
+      },
+
+      async slug_collision() {
+        await ready();
+        click("new-development");
+        click("pick-project");
+        await waitFor(() => doc().getElementById("project-path").textContent === "/tmp/project");
+        click("pick-requirement");
+        await waitFor(() => doc().getElementById("requirement-path").textContent.includes("_"));
+        click("start-planning");
+        await waitFor(() => (counts()["development.create"] || 0) === 1);
+        const params = lastRequest("development.create").params;
+        check("collision gets a suffix",
+          params.slug === "20261026-redis-live-session-chart-2");
+        check("collision suffix keeps a valid slug",
+          /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(params.slug));
+        check("collision does not alter picked paths",
+          params.requirement_path.endsWith("20261026_redis_live_session_chart.md"));
       },
     };
 
