@@ -166,6 +166,40 @@ work can be tested deterministically and the real command can later be checked
 against the same examples. The fake does not replace an end-to-end test of the real
 combined system.
 
+## Timeline graph language
+
+The status snapshot describes the workflow timeline as a graph, not as a flat
+sequence. Each node keeps its existing identity, containment parent, visit identity,
+attempt identity, stage, kind, state, UTC timestamps and output references. It also
+carries the immediate incoming causal edges: the nodes that must be evidenced before
+this node. Those edges are ordered by stable event order and refer only to nodes in
+the same snapshot.
+
+Containment and causality are deliberately different. The parent field says which
+stage visually contains a node; it is not a causal edge. Parallel attempts fork from
+their actual prerequisite rather than from each other, a joined stage references every
+evidenced prerequisite completion, and a retry follows its own failed or interrupted
+attempt. Reopened stages receive distinct visit identities. A node may legitimately
+have several incoming edges, which is how a join is represented, and several nodes may
+share one prerequisite, which is how a fork is represented.
+
+Unknown history stays unknown. A node record written before this field existed loads
+with an empty edge list, which means either a genuine root of the current snapshot or
+a legacy gap. Consumers must not infer a sequence from array position and must show
+the gap as unavailable. An incomplete snapshot may show an open frontier; no future
+dispatch, completion, edge or final event is invented.
+
+The contract refuses a self-edge, a repeated edge, a reference to a node outside the
+snapshot, a repeated node identity and a directed cycle. A snapshot that cannot
+describe an acyclic causal graph is rejected instead of being rendered as if it were
+valid. The published graph schema, the shared status examples and the fake command
+are generated from the same contract, so they cannot drift apart silently.
+
+The shared examples cover a fork and join with a running frontier, a retry chain with
+a reopened stage, and a legacy snapshot with no edge field. They are inputs for the
+interface and workflow workstreams; this workstream does not render the graph, project
+workflow events into it, or add a second status authority.
+
 ## Packaging policy
 
 The browser work uses only the standard library for its local server and plain
@@ -185,7 +219,9 @@ their actual outcomes are recorded in the worker handover.
 
 The browser interface, conversation broker, workflow authority, archival execution
 and cleanup execution are separate workstreams. This guide does not claim they are
-implemented or accepted here. No human acceptance testing has been performed, and
-no testing feedback exists yet. Native Windows execution was not available in this
-environment, so no Windows verification is claimed. Native desktop file-picker and
-browser behavior remain host-level acceptance evidence for a later stage.
+implemented or accepted here. Human testing feedback for the round-three candidate
+has been recorded verbatim in the designated product record, and its overall result
+was not passed; human acceptance remains pending and is not claimed here. Native
+Windows execution was not available in this environment, so no Windows verification
+is claimed. Native desktop file-picker and browser behavior remain host-level
+acceptance evidence for a later stage.

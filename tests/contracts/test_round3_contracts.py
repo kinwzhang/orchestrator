@@ -292,7 +292,8 @@ def test_gateway_fixture_files_exist():
     assert (GATEWAY_FIXTURES / "cases.json").is_file()
     assert (GATEWAY_FIXTURES / "streams.json").is_file()
     assert (GATEWAY_FIXTURES / "fake_cli.py").is_file()
-    for name in ("request.schema.json", "response.schema.json", "event.schema.json"):
+    for name in ("request.schema.json", "response.schema.json", "event.schema.json",
+                 "graph.schema.json"):
         schema = json.loads((GATEWAY_FIXTURES / name).read_text(encoding="utf-8"))
         assert schema["type"] == "object"
         assert "properties" in schema
