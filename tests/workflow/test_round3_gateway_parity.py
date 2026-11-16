@@ -131,6 +131,17 @@ def test_read_operations_return_the_named_shapes_against_a_real_run(tmp_path, ca
     assert status["run"]["id"] == "demo-1"
     assert status["run"]["revision"] == "run:demo-1:1"
     assert status["watch_text"]
+    # The status preview is the same read-only observation as `orch watch`.
+    from io import StringIO
+
+    from rich.console import Console
+
+    from orch.watch import status_table
+
+    rendered = StringIO()
+    Console(file=rendered, width=160, force_terminal=False, color_system=None).print(
+        status_table(store, "demo-1"))
+    assert status["watch_text"] == rendered.getvalue().strip()
     for action in status["actions"]:
         assert isinstance(action["enabled"], bool)
 
@@ -563,3 +574,33 @@ def test_record_investigation_identity_is_bound_to_evidence_digest(tmp_path):
                                   output=output)
     assert record.investigation_id == f"investigation-{audit.evidence_digest[:16]}"
     assert record.output_hash
+
+
+def test_shared_graph_snapshots_keep_their_contract_semantics(gateway_v1_graph_cases):
+    from orch.contracts import GatewayStatus
+
+    snapshots = {role: GatewayStatus.model_validate(case["response"]["result"])
+                 for role, case in gateway_v1_graph_cases.items()}
+    for role, status in snapshots.items():
+        ids = {node.id for node in status.nodes}
+        for node in status.nodes:
+            assert set(node.predecessor_ids) <= ids, role
+            assert node.id not in node.predecessor_ids, role
+
+    fork = snapshots["fork_join"]
+    parallel = [node for node in fork.nodes
+                if node.kind == "attempt" and node.stage == "REVIEW"]
+    assert len(parallel) == 2
+    assert {tuple(node.predecessor_ids) for node in parallel} == {("stage-plan",)}
+    join = next(node for node in fork.nodes if node.id == "stage-review-1")
+    assert join.predecessor_ids == [node.id for node in parallel]
+
+    retry = snapshots["retry"]
+    chain = [node for node in retry.nodes if node.kind in {"attempt", "retry"}]
+    assert [node.predecessor_ids for node in chain] == [
+        ["stage-plan"], ["attempt-code-a1"], ["attempt-code-a2"]]
+    assert next(node for node in retry.nodes if node.id == "stage-review-2"
+                ).predecessor_ids == ["attempt-code-a3"]
+
+    legacy = snapshots["legacy"]
+    assert all(node.predecessor_ids == [] for node in legacy.nodes)

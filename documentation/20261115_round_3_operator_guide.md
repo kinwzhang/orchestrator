@@ -124,6 +124,39 @@ workflow. Reviewer activity is reconciled against terminal attempt evidence, so
 a completed review is not shown as still running merely because a later verdict
 application or stage transition is pending.
 
+## Reopened human-testing repairs
+
+The reopened testing round asked for a causal timeline, usable Settings without
+a selected development and a working New Development start. The integrated
+authority now supplies the console with explicit causal predecessor
+relationships derived from durable stage transitions, dispatch evidence and
+attempt-correlated completions. Containment remains a separate relationship.
+Parallel attempts fork from their actual prerequisite, a joined stage references
+every evidenced completion, a retry follows its own failed or interrupted
+attempt, and a reopened stage receives a distinct visit identity. Legacy
+snapshots without edge evidence stay honestly unknown; card position is never
+used to invent an edge. Selecting a historical node shows the output references
+recorded for that exact attempt, not output from a later attempt or another run.
+The console renders these edges and the surrounding selection, refresh, Next and
+elapsed-time behaviour; refresh never advances the workflow by itself.
+
+An archive destination can now be saved globally with no development selected.
+The gateway no longer dereferences a missing run entry for a global save, the
+chosen destination survives a reload, and cancellation changes nothing. An
+invalid destination, such as a file where a directory is required or an
+unwritable parent, is refused as a typed validation error before any
+configuration is written. Repository-scoped and active-development Settings
+continue to use their own explicit scope.
+
+New Development now accepts the reported numeric, underscore-separated
+requirement filename together with absolute project and requirement paths. The
+console derives a valid lowercase hyphenated slug, sends the original paths
+unchanged, and creates exactly one development and one planning conversation;
+a retry after a typed failure reuses its request identity and cannot create a
+second run. The development listing now carries the registry authority token so
+the following revision-checked creation is valid, and the creation path keeps
+standard output reserved for the single response object.
+
 ## Planning records
 
 The canonical planning question-and-answer record remains a human-editable
@@ -145,11 +178,17 @@ workflow and gateway tests cover the audit outcomes and invalidation, retention
 reporting, structured status, stdout purity, revision and idempotency behavior,
 event replay, one investigation per evidence binding, repository-backed
 integration proof and override, verified archival, resource-bound cleanup
-preview and authorized cleanup closure. Packaging verification also builds a
-wheel from the real project offline and checks that the delivered console files
-are present with their source content, not merely that the include policy is
-configured. The full repository suite and lint
-check were also run before this handover; exact commands and outcomes are
+preview and authorized cleanup closure. The reopened testing repairs add
+event-backed causal timeline checks for parallel attempts, retries, joins,
+reopened visits and legacy gaps; exact-attempt output binding; a real loopback
+HTTP round trip through the command-line gateway for New Development with the
+reported filename shape; and global archive Settings with no run entry, an
+isolated global configuration, a reload and a refused invalid destination.
+
+Packaging verification also builds a wheel from the real project offline and
+checks that the delivered console files are present with their source content,
+not merely that the include policy is configured. The full repository suite and
+lint check were also run before this handover; exact commands and outcomes are
 recorded there.
 
 All evidence in this handover is from native Fedora Linux. Windows and

@@ -162,7 +162,7 @@ def context(store, slug, global_models=False):
     return entry, feature, state, resolution
 
 
-def new_feature(store, args):
+def new_feature(store, args, *, announce: bool = True):
     from orch.git_ops import GitWorkspace
     path = registry_path(store, args.slug)
     existing = json.loads(path.read_text()) if path.exists() else None
@@ -197,7 +197,8 @@ def new_feature(store, args):
     entry["status"] = "ready"
     atomic_write(path, json.dumps(entry, indent=2))
     store.event(run_id, "feature_created", branch=workspace.feature_branch, plan=str(plan))
-    print(plan / "feature.md")
+    if announce:
+        print(plan / "feature.md")
     return state
 
 
@@ -878,22 +879,16 @@ def _dispatch_operation(store: StateStore, request, entry, feature, state, resol
             except (ContractError, OSError):
                 continue
             closure = _closure(store, item["run_id"])
-            developments.append(gateway_status(
+            developments.append(_status_with_watch(store, gateway_status(
                 run_state, events=store.events(item["run_id"]), feature=run_feature,
-                closure=closure).run.model_dump(mode="json"))
-        return {"developments": developments}, None
+                closure=closure)).run.model_dump(mode="json"))
+        # The listing carries the observed registry authority so the browser can
+        # issue a revision-checked creation without inventing a token.
+        return {"developments": developments}, _registry_revision(store)
     if operation == "development.create":
-        return _gateway_development_create(store, params), None
+        return _gateway_development_create(store, params)
     if operation == "status.get":
-        from orch.accounting_audit import load_audit
-        from orch.reporting import gateway_status
-        try:
-            audit = load_audit(store, state.run_id)
-        except ContractError:
-            audit = None
-        return gateway_status(state, events=store.events(state.run_id), feature=feature,
-                              closure=_closure(store, state.run_id), audit=audit).model_dump(
-                                  mode="json"), None
+        return _gateway_status_of(store, state, feature), None
     if operation == "workflow.action":
         return _gateway_workflow_action(store, request, entry, feature, state, resolution)
     if operation == "conversation.start":
@@ -980,6 +975,24 @@ def _dispatch_operation(store: StateStore, request, entry, feature, state, resol
     raise GatewayFault("validation", "invalid_request", f"Unsupported operation: {operation}")
 
 
+def _watch_text(store: StateStore, run_id: str) -> str:
+    """The exact read-only observation the operator sees from ``orch watch``."""
+    from io import StringIO
+
+    from rich.console import Console
+
+    from orch.watch import status_table
+
+    output = StringIO()
+    Console(file=output, width=160, force_terminal=False, color_system=None).print(
+        status_table(store, run_id))
+    return output.getvalue().strip()
+
+
+def _status_with_watch(store: StateStore, status):
+    return status.model_copy(update={"watch_text": _watch_text(store, status.run.id)})
+
+
 def _gateway_status_of(store, state, feature):
     from orch.accounting_audit import load_audit
     from orch.reporting import gateway_status
@@ -987,12 +1000,12 @@ def _gateway_status_of(store, state, feature):
         audit = load_audit(store, state.run_id)
     except ContractError:
         audit = None
-    return gateway_status(state, events=store.events(state.run_id), feature=feature,
-                          closure=_closure(store, state.run_id), audit=audit).model_dump(
-                              mode="json")
+    status = gateway_status(state, events=store.events(state.run_id), feature=feature,
+                            closure=_closure(store, state.run_id), audit=audit)
+    return _status_with_watch(store, status).model_dump(mode="json")
 
 
-def _gateway_development_create(store: StateStore, params) -> dict:
+def _gateway_development_create(store: StateStore, params) -> tuple[dict, str]:
     from orch.git_ops import capture_original_target
 
     class Args:
@@ -1015,14 +1028,15 @@ def _gateway_development_create(store: StateStore, params) -> dict:
                                "A detached project root requires an explicit target_ref")
         args.base = target.checkout_branch
     with store.lock(f"feature-{params.slug}"):
-        state = new_feature(store, args)
+        state = new_feature(store, args, announce=False)
     closure = _write_closure(store, state.run_id, target_ref=args.base,
                              target_commit=target.commit)
     from orch.reporting import gateway_status
     new_entry = json.loads(registry_path(store, params.slug).read_text(encoding="utf-8"))
     feature, _ = read_markdown(Path(new_entry["plan"]) / "feature.md", FeatureSpec)
-    return {"run": gateway_status(state, events=store.events(state.run_id), feature=feature,
-                                  closure=closure).run.model_dump(mode="json")}
+    status = _status_with_watch(store, gateway_status(
+        state, events=store.events(state.run_id), feature=feature, closure=closure))
+    return {"run": status.run.model_dump(mode="json")}, _registry_revision(store)
 
 
 def _gateway_workflow_action(store, request, entry, feature, state, resolution):
@@ -1407,6 +1421,40 @@ def _gateway_settings(store, entry, feature, state, resolution, params):
             "approval_required": bool(state and state.approved_hashes)}
 
 
+def _settings_repo(entry, params) -> Path:
+    """Repository layer for a settings write, including run-less global edits.
+
+    Global settings are a supported zero-run entry point: there is no feature
+    registry entry and no target project, so the current working directory is
+    the only honest repository context. Repository-scoped edits still require
+    their explicit target project.
+    """
+    if getattr(params, "target_project", None):
+        return Path(params.target_project)
+    if entry:
+        return Path(entry["repo"])
+    return Path.cwd()
+
+
+def _validate_archive_destination(value: str) -> None:
+    path = Path(value)
+    if path.exists():
+        if not path.is_dir():
+            raise GatewayFault("validation", "invalid_request",
+                               f"Archive destination is not a directory: {path}")
+        if not os.access(path, os.W_OK):
+            raise GatewayFault("validation", "invalid_request",
+                               f"Archive destination is not writable: {path}")
+        return
+    parent = path.parent
+    if not parent.is_dir():
+        raise GatewayFault("validation", "invalid_request",
+                           f"Archive destination parent is not a directory: {parent}")
+    if not os.access(parent, os.W_OK):
+        raise GatewayFault("validation", "invalid_request",
+                           f"Archive destination parent is not writable: {parent}")
+
+
 def _write_setting_file(path: Path, scope: str, role: str, adapter, model, reasoning) -> None:
     import tomlkit
 
@@ -1463,7 +1511,7 @@ def _gateway_settings_set(store, entry, feature, state, resolution, params):
         return _gateway_settings(store, entry, feature, store.load(state.run_id),
                                  new_resolution, params)
     from orch.config import global_config_path
-    repo = Path(params.target_project) if params.target_project else Path(entry["repo"])
+    repo = _settings_repo(entry, params)
     path = global_config_path() if params.scope == "global" else repo / ".orch.toml"
     _write_setting_file(path, params.scope, params.role, params.adapter,
                         params.model, params.reasoning)
@@ -1476,7 +1524,8 @@ def _gateway_settings_set(store, entry, feature, state, resolution, params):
 def _gateway_archive_set(store, entry, feature, state, resolution, params):
     from orch.config import Config, global_config_path
 
-    repo = Path(params.target_project) if params.target_project else Path(entry["repo"])
+    repo = _settings_repo(entry, params)
+    _validate_archive_destination(params.archive_destination)
     path = (global_config_path() if params.scope == "global"
             else repo / ".orch.toml")
     import tomlkit
