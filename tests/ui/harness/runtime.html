@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>orch UI DOM harness</title>
+</head>
+<body>
+  <iframe id="app" src="/" width="1280" height="900"></iframe>
+  <pre id="results">PENDING</pre>
+  <script>
+    "use strict";
+    const frame = document.getElementById("app");
+    const results = [];
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    function check(name, ok) { results.push({ name, ok: Boolean(ok) }); }
+    function doc() { return frame.contentDocument; }
+    function win() { return frame.contentWindow; }
+    function click(id) { doc().getElementById(id).click(); }
+    function setValue(id, value) {
+      const element = doc().getElementById(id);
+      element.value = value;
+      element.dispatchEvent(new (win().Event)("input", { bubbles: true }));
+    }
+    async function waitFor(fn, timeout = 20000) {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        try { if (fn()) return true; } catch (error) { /* frame not ready */ }
+        await sleep(50);
+      }
+      throw new Error("waitFor timed out");
+    }
+    function testState() { return win().__orchTest; }
+    function counts() { return testState().requestCounts; }
+    function finish(error) {
+      const payload = { pass: error === undefined && results.every((item) => item.ok), results };
+      if (error) payload.error = String(error && error.stack ? error.stack : error);
+      document.getElementById("results").textContent = JSON.stringify(payload);
+    }
+
+    async function ready() {
+      await waitFor(() => testState() && testState().ready);
+      await waitFor(() => doc().querySelectorAll("#timeline li").length > 0);
+    }
+
+    const scenarios = {
+      async shell() {
+        await ready();
+        const header = doc().getElementById("app-header");
+        check("sticky header", getComputedStyle(header).position === "sticky");
+        check("settings button visible", doc().getElementById("settings-button").offsetParent !== null);
+        check("panel resizer present", Boolean(doc().getElementById("panel-resizer")));
+        click("panel-toggle");
+        check("panel collapses", doc().getElementById("project-panel").classList.contains("collapsed"));
+        check("panel toggle relabels", doc().getElementById("panel-toggle").textContent.includes("Expand"));
+        click("panel-toggle");
+        check("panel expands", !doc().getElementById("project-panel").classList.contains("collapsed"));
+        check("development tabs rendered", doc().querySelectorAll("#tab-bar button").length >= 1);
+        check("in-progress group populated", doc().querySelectorAll("#list-in-progress li").length >= 1);
+        const node = doc().querySelector("#timeline li");
+        check("timeline has actual node", Boolean(node));
+        check("timeline state class", node.classList.contains("node-complete"));
+        check("timeline label carries state text", node.textContent.includes("complete"));
+        const actionsBefore = counts()["workflow.action"] || 0;
+        click("next-button");
+        await waitFor(() => (counts()["workflow.action"] || 0) === actionsBefore + 1);
+        await sleep(150);
+        check("Next issues exactly one normal action", (counts()["workflow.action"] || 0) === actionsBefore + 1);
+        const statusBefore = counts()["status.get"] || 0;
+        click("refresh-toggle");
+        check("refresh toggle pressed", doc().getElementById("refresh-toggle").getAttribute("aria-pressed") === "true");
+        await waitFor(() => (counts()["status.get"] || 0) > statusBefore + 0, 5000);
+        await sleep(1200);
+        check("refresh observes status only", (counts()["workflow.action"] || 0) === actionsBefore + 1);
+        click("refresh-toggle");
+        check("refresh stops", doc().getElementById("refresh-toggle").getAttribute("aria-pressed") === "false");
+        node.click();
+        check("history pins", !doc().getElementById("history-banner").hidden);
+        check("history label names stage", doc().getElementById("history-label").textContent.includes("PLAN"));
+        click("return-current");
+        check("return to current hides pin", doc().getElementById("history-banner").hidden);
+      },
+
+      async new_development() {
+        await ready();
+        click("new-development");
+        check("new view opens", !doc().getElementById("new-development-view").hidden);
+        click("pick-project");
+        await waitFor(() => doc().getElementById("project-path").textContent === "/tmp/project");
+        click("pick-requirement");
+        await waitFor(() => doc().getElementById("requirement-path").textContent === "/tmp/project/req.md");
+        check("start enabled after both picks", !doc().getElementById("start-planning").disabled);
+        click("start-planning");
+        await waitFor(() => (counts()["development.create"] || 0) === 1);
+        await waitFor(() => (counts()["conversation.start"] || 0) === 1);
+        check("development tab exists", doc().querySelectorAll("#tab-bar button").length >= 1);
+        check("development view shown", !doc().getElementById("development-view").hidden);
+        setValue("chat-input", "first draft answer");
+        click("chat-save");
+        await waitFor(() => (counts()["answers.save"] || 0) === 1);
+        await waitFor(() => !doc().getElementById("save-notice").hidden);
+        check("save notice visible", !doc().getElementById("save-notice").hidden);
+        check("save notice says not approval", doc().getElementById("save-notice").textContent.includes("does not approve"));
+        setValue("chat-input", "answer delivered once");
+        click("chat-send");
+        await waitFor(() => (counts()["chat.send"] || 0) === 1);
+        await waitFor(() => doc().getElementById("chat-log").textContent.includes("answer delivered once"));
+        await waitFor(() => doc().getElementById("delivery-state").textContent.includes("delivery state"));
+        check("sent user text displayed", doc().getElementById("chat-log").textContent.includes("answer delivered once"));
+        check("delivery state visible", doc().getElementById("delivery-state").textContent.includes("delivery state"));
+        click("approval-button");
+        await waitFor(() => doc().getElementById("approval-button").textContent === "Exit Interaction");
+        check("approve becomes exit interaction", doc().getElementById("approval-button").textContent === "Exit Interaction");
+        click("approval-button");
+        await waitFor(() => (counts()["conversation.exit"] || 0) === 1);
+        await waitFor(() => doc().getElementById("delivery-state").textContent.includes("Graceful exit requested"));
+        check("graceful exit request recorded", doc().getElementById("delivery-state").textContent.includes("Graceful exit requested"));
+      },
+
+      async settings() {
+        await ready();
+        click("settings-button");
+        await waitFor(() => doc().querySelectorAll("#settings-roles tbody tr").length > 0);
+        await waitFor(() => testState().catalogs.codex && testState().catalogs.opencode);
+        check("settings shows roles", doc().querySelector("#settings-roles tbody tr td").textContent === "planner");
+        check("settings starts in display mode", doc().querySelector(".model-select").disabled);
+        click("settings-edit");
+        check("edit enables model dropdown", !doc().querySelector(".model-select").disabled);
+        check("catalog-backed options", doc().querySelector(".model-select option").value === "provider/model");
+        check("settings save enabled", !doc().getElementById("settings-save").disabled);
+        const reasoning = doc().querySelector(".reasoning-input");
+        reasoning.value = "low";
+        click("settings-save");
+        await waitFor(() => (counts()["settings.models.set"] || 0) === 1);
+        check("settings save sent", (counts()["settings.models.set"] || 0) === 1);
+        check("no popup on successful save", doc().getElementById("popup").hidden);
+        click("pick-archive");
+        await waitFor(() => doc().getElementById("settings-archive").textContent === "/tmp/archives");
+        check("native archive picker used", (counts()["files.pick"] || 0) >= 1);
+      },
+
+      async capability_failure() {
+        await ready();
+        click("settings-button");
+        await waitFor(() => !doc().getElementById("popup").hidden);
+        check("capability failure popup", doc().getElementById("popup-message").textContent.includes("capability_unavailable"));
+        click("popup-close");
+        check("popup dismisses", doc().getElementById("popup").hidden);
+        click("settings-edit");
+        check("failed catalog blocks settings save", doc().getElementById("settings-save").disabled);
+      },
+    };
+
+    const name = new URLSearchParams(location.search).get("scenario") || "shell";
+    (async () => {
+      try {
+        if (!scenarios[name]) throw new Error("unknown scenario " + name);
+        await scenarios[name]();
+        finish();
+      } catch (error) {
+        finish(error);
+      }
+    })();
+  </script>
+</body>
+</html>
