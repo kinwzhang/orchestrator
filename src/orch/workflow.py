@@ -38,6 +38,7 @@ from orch.contracts import (
     ReviewerProvenance,
     ReviewResult,
     RunState,
+    SystemCheckOutcome,
     TransitionGuard,
     Verdict,
     apply_human_disposition,
@@ -52,6 +53,7 @@ from orch.contracts import (
     finish_system_issue,
     load_dependency_record,
     read_markdown,
+    record_system_check_outcome,
     validate_dependency_record,
     within,
 )
@@ -3728,7 +3730,211 @@ class Engine:
                    from_status=transition.from_status, to_status=transition.to_status,
                    guard=transition.guard, evidence=transition.evidence)
 
+    def _ensure_assignment_identity(self, issue: IssueState) -> None:
+        """Assign stable identities before any attempt-bound evidence is written."""
+        for index, assignment in enumerate(issue.assignments):
+            if assignment.assignment_id is None:
+                assignment.assignment_id = f"{issue.id}:{index}"
+
+    def _record_system_check_result(self, identity: str, *, attempt_id, result: str,
+                                    charged_failed_repair: bool = False) -> bool:
+        """Retain one attempt-bound check result for an actual repair only.
+
+        An initial check failure happened before any repair was dispatched, so
+        it cannot carry an outcome. Replays with identical evidence are no-ops;
+        conflicting evidence is refused by the shared contract.
+        """
+        issue = self.state.issues.get(identity)
+        if issue is None or not isinstance(attempt_id, str):
+            return False
+        if issue.lifecycle == "finished":
+            # A finished issue keeps its historical outcome and counters.
+            return False
+        self._ensure_assignment_identity(issue)
+        assignment = issue.assignments[-1]
+        ordinal = assignment.repairs
+        if ordinal < 1:
+            return False
+        outcome = SystemCheckOutcome(
+            operation_id=":".join((
+                "system-check", self.state.run_id, identity, assignment.assignment_id,
+                str(ordinal), attempt_id)),
+            run_id=self.state.run_id,
+            cycle=max(1, self.state.round),
+            worker=issue.worker,
+            attempt_id=attempt_id,
+            issue_id=identity,
+            assignment_id=assignment.assignment_id,
+            repair_ordinal=ordinal,
+            result=result,
+            charged_failed_repair=charged_failed_repair,
+            evidence=[f"system-check:{identity}:attempt-{attempt_id}:{result}"],
+        )
+        recorded = record_system_check_outcome(issue, outcome)
+        if recorded:
+            self.event("system_check_outcome", issue=identity,
+                       operation_id=outcome.operation_id, result=result,
+                       repair_ordinal=ordinal, attempt=attempt_id,
+                       charged_failed_repair=charged_failed_repair)
+        return recorded
+
+    def _charge_failed_repair_once(self, issue: IssueState,
+                                   attempt: int | None = None) -> bool:
+        """Charge the current repair ordinal once, never an earlier one.
+
+        Initial work and infrastructure retries have no repair ordinal, so they
+        cannot consume a failed-repair allowance. A finished issue, an attempt
+        that did not dispatch this issue, a successful check or a replay cannot
+        charge the same ordinal twice.
+        """
+        if issue.lifecycle == "finished":
+            return False
+        current = issue.assignments[-1]
+        self._ensure_assignment_identity(issue)
+        if not current.repairs:
+            return False
+        if attempt is not None and issue.attempt not in (None, attempt):
+            return False
+        if current.failed_repair_ordinals is None:
+            current.failed_repair_ordinals = []
+        if current.repairs in current.failed_repair_ordinals:
+            return False
+        current.failed_repairs += 1
+        current.failed_repair_ordinals.append(current.repairs)
+        return True
+
+    def _retained_worker_problems(self, worker) -> list[str]:
+        """Validate retained completion against its approved provenance.
+
+        A retained worker is never invoked, even when a mutable ``checked`` flag
+        was cleared by an older launcher. Validation is deterministic and
+        read-only: reviewed pin ancestry, retained handover identity and the
+        approved owned content hashes must still describe usable content.
+        Imported dependency commits are allowed only when the owned content is
+        unchanged; ambiguous lineage stops before any adapter call.
+        """
+        from orch.git_ops import GitError, git, head
+
+        problems: list[str] = []
+        info = self.state.workers.get(worker.id)
+        if not isinstance(info, dict) or not info:
+            return [f"worker {worker.id} has no retained completion record"]
+        workspace = self.record.workers.get(worker.id)
+        if workspace is None:
+            problems.append(f"worker {worker.id} has no owned worktree")
+        recorded_sha = info.get("sha")
+        reviewed = worker.reviewed_commit
+        if not isinstance(recorded_sha, str) or len(recorded_sha) != 40:
+            problems.append(f"worker {worker.id} has no recorded commit")
+        elif reviewed and recorded_sha != reviewed and workspace is not None:
+            try:
+                git(workspace.path, "merge-base", "--is-ancestor", reviewed, recorded_sha)
+            except GitError:
+                problems.append(
+                    f"worker {worker.id} commit lineage does not include the reviewed commit")
+        retained = worker.retained_handover
+        if not retained or not Path(retained).is_file():
+            problems.append(f"worker {worker.id} retained handover is missing")
+        else:
+            try:
+                handover, _ = read_markdown(Path(retained), Handover)
+                if handover.agent != worker.id or handover.status != "done":
+                    problems.append(
+                        f"worker {worker.id} retained handover identity/status mismatched")
+            except (ContractError, OSError) as exc:
+                problems.append(f"worker {worker.id} retained handover is invalid: {exc}")
+        if workspace is not None and isinstance(recorded_sha, str) and len(recorded_sha) == 40:
+            try:
+                current = head(workspace.path)
+            except (GitError, OSError):  # reported as ambiguous lineage below
+                current = None
+            if current != recorded_sha:
+                problems.append(
+                    f"worker {worker.id} worktree head is not its recorded commit")
+            else:
+                for relative, expected in sorted(worker.retained_content_hashes.items()):
+                    path = workspace.path / relative
+                    if not path.is_file() or _file_sha256(path) != expected:
+                        problems.append(
+                            f"worker {worker.id} retained content drifted: {relative}")
+        candidate = self.state.candidate or {}
+        source_shas = candidate.get("source_shas")
+        if source_shas:
+            known = (set(source_shas.values()) if isinstance(source_shas, dict)
+                     else set(source_shas))
+            if recorded_sha not in known:
+                problems.append(
+                    f"worker {worker.id} recorded commit is absent from the assembled candidate")
+        return problems
+
+    def retain_worker(self, worker) -> None:
+        """Retain a validated completed worker without any invocation or charge."""
+        problems = self._retained_worker_problems(worker)
+        if problems:
+            self.event("retention_rejected", agent=worker.id, problems=problems)
+            raise Escalation(
+                f"Retained worker {worker.id} cannot be validated without invocation: "
+                + "; ".join(problems))
+        info = self.state.workers[worker.id]
+        before = {key: info.get(key) for key in ("checked", "status")}
+        info.update(checked=True, status="done")
+        # The retained handover is the latest valid evidence for this worker;
+        # retain it as the review input rather than inventing a new handover.
+        info.setdefault("handover", worker.retained_handover)
+        if before != {"checked": True, "status": "done"}:
+            self.save()
+        self.event("retention_validated", agent=worker.id, sha=info.get("sha"),
+                   reviewed_commit=worker.reviewed_commit,
+                   retained_handover=worker.retained_handover,
+                   previous=before)
+
+    def _active_check_issue(self, worker, key: str, attempt: int, summary: str,
+                            evidence: list[str]) -> IssueState:
+        """Return the check issue for this failure, never a finished alias.
+
+        A later unrelated failure gets distinct lineage under the finished
+        issue instead of reusing its ordinal or resetting its counters.
+        """
+        info = self.state.workers.setdefault(worker.id, {})
+        active_id = info.get("check_issue")
+        active = self.state.issues.get(active_id) if isinstance(active_id, str) else None
+        if active is not None and active.lifecycle != "finished":
+            return active
+        base = self.state.issues.get(key)
+        if base is None:
+            identity = key
+            issue = create_system_issue(key, worker.id, root_issue_id=key,
+                                        summary=summary, evidence=evidence)
+            self.state.issues[identity] = issue
+        elif base.lifecycle == "finished":
+            identity = f"{key}-r{self.state.round}-{attempt}"
+            issue = self.state.issues.get(identity)
+            if issue is None:
+                # The canonical pending constructor carries explicit lineage for
+                # an unrelated failure; its counters start fresh, not reset.
+                issue = create_pending_issue(
+                    identity, worker.id, root_issue_id=key, parent_issue_id=key,
+                    depth=1, owner_role="system", summary=summary,
+                    evidence=evidence)
+                self.state.issues[identity] = issue
+        else:
+            identity = key
+            issue = base
+        info["check_issue"] = identity
+        return issue
+
+    def enforce_retained_workers(self) -> None:
+        """Validate every approved retained worker before scheduling or import."""
+        for worker in self.manifest.workers:
+            if worker.continuation == "retain_complete":
+                self.retain_worker(worker)
+
     async def run_worker(self, worker, active_resources: set[str] | None = None):
+        if worker.continuation == "retain_complete":
+            # retain_complete forbids an adapter call even if ``checked`` was
+            # cleared. Validation is the only permitted action.
+            self.retain_worker(worker)
+            return
         require_carry_forward_import(self.state, self.plan, self.manifest)
         self.check_recovery_audit()
         self.resume_review_applications()
@@ -3853,8 +4059,12 @@ class Engine:
                 info = self.state.workers[worker.id]
                 info.pop("commit_pending", None)
                 workspace.baseline_sha = sha
+                check_identity = info.get("check_issue") or f"check-{worker.id}"
+                self._record_system_check_result(
+                    check_identity, attempt_id=info.get("attempt_id"),
+                    result="successful")
                 self._finish_system_issue(
-                    f"check-{worker.id}",
+                    check_identity,
                     [f"worker-check:{worker.id}:round-{self.state.round}:pass"])
                 self._finish_system_issue(
                     f"post-check-{worker.id}",
@@ -3866,18 +4076,17 @@ class Engine:
             except (ContractError, CheckError, OSError) as exc:
                 self.event("worker_check_failed", agent=worker.id, error=str(exc))
                 key = f"check-{worker.id}"
-                if key not in self.state.issues:
-                    self.state.issues[key] = create_system_issue(
-                        key, worker.id, root_issue_id=key, summary=str(exc),
-                        evidence=[f"worker-check-failure:{worker.id}:round-{self.state.round}"],
-                    )
-                issue = self.state.issues[key]
+                issue = self._active_check_issue(
+                    worker, key, attempt, str(exc),
+                    [f"worker-check-failure:{worker.id}:round-{self.state.round}"])
+                self._charge_failed_repair_once(issue, attempt)
+                # The canonical failed-repair ordinal already carries the
+                # charge; the outcome records the unsuccessful result without
+                # claiming a second charge for the same ordinal.
+                self._record_system_check_result(
+                    issue.id, attempt_id=info.get("attempt_id"),
+                    result="unsuccessful")
                 current = issue.assignments[-1]
-                if current.repairs and current.repairs not in (current.failed_repair_ordinals or []):
-                    current.failed_repairs += 1
-                    if current.failed_repair_ordinals is None:
-                        current.failed_repair_ordinals = []
-                    current.failed_repair_ordinals.append(current.repairs)
                 if current.failed_repairs >= self.manifest.limits.max_failed_repairs_per_assignment:
                     if len(issue.assignments) - 1 >= self.manifest.limits.max_reassignments:
                         raise Escalation(f"Check repair exhausted for {worker.id}") from exc
@@ -3894,6 +4103,9 @@ class Engine:
         # Finish durable review applications before any repair dispatch: an
         # interrupted acceptance must not be silently skipped by new work.
         self.resume_review_applications()
+        # Retention is validated against the approved manifest before any wave,
+        # dependency import or dispatch; retained workers never reach an adapter.
+        self.enforce_retained_workers()
         pending = {w.id: w for w in self.manifest.workers if not self.state.workers.get(w.id, {}).get("checked")}
         while pending:
             ready = [w for w in pending.values() if all(self.state.workers.get(d, {}).get("checked") for d in w.depends_on)]
@@ -4031,13 +4243,15 @@ class Engine:
         destination = self.run_dir / f"round-{self.state.round}" / "docs-review"
         destination.mkdir(parents=True, exist_ok=True)
         context = [self.plan / "requirement.md", self.plan / "plan.md", self.plan / self.manifest.reviewers.docs, self.run_dir / "issues.md"]
+        candidate_path = Path(self.state.candidate["path"])
+        included: set[Path] = set()
         for worker in self.manifest.workers:
             info = self.state.workers[worker.id]
             context += [Path(info["handover"]), within(self.plan, worker.instruction)]
             handover, _ = read_markdown(Path(info["handover"]), Handover)
-            context += [within(Path(self.state.candidate["path"]), p) for p in handover.docs_changed if p.endswith(".md")]
+            context += [within(candidate_path, p) for p in handover.docs_changed if p.endswith(".md")]
             for retained in handover.retained_docs:
-                source = within(Path(self.state.candidate["path"]), retained.path)
+                source = within(candidate_path, retained.path)
                 actual = _file_sha256(source)
                 if actual != retained.content_hash:
                     self.event("retained_doc_mismatch", worker=worker.id,
@@ -4045,6 +4259,27 @@ class Engine:
                                actual=actual)
                     continue
                 context.append(source)
+                included.add(source.resolve())
+            if worker.continuation != "retain_complete":
+                continue
+            # A retained worker's latest no-edit revalidation may honestly
+            # declare no docs. Its approved guide still belongs to the product:
+            # take it directly from the approved manifest inventory and verify
+            # the retained content hash in the candidate.
+            for relative, expected in sorted(worker.retained_content_hashes.items()):
+                if not relative.endswith(".md"):
+                    continue
+                source = within(candidate_path, relative)
+                if source.resolve() in included:
+                    continue
+                actual = _file_sha256(source)
+                if actual != expected:
+                    self.event("retained_doc_mismatch", worker=worker.id,
+                               path=relative, expected=expected, actual=actual)
+                    continue
+                context.append(source)
+                included.add(source.resolve())
+                self.event("retained_doc_included", worker=worker.id, path=relative)
         for index, source in enumerate(context):
             text = source.read_text(encoding="utf-8")
             # Omit fenced snippets rather than supplying implementation excerpts to this role.
@@ -4064,7 +4299,7 @@ class Engine:
             for commit_attempt in range(2):
                 try:
                     async with self._review_commit_lock:
-                        self.state = self.store.load(self.state.run_id)
+                        self._reload_shared_state()
                         operation = self.state.operations.get(key)
                         if operation is not None:
                             updated, result = _finish_review_operation(
@@ -4119,7 +4354,7 @@ class Engine:
                 for commit_attempt in range(2):
                     try:
                         async with self._review_commit_lock:
-                            self.state = self.store.load(self.state.run_id)
+                            self._reload_shared_state()
                             updated, result = accept_review_result(
                                 self.store, self.state, role=role,
                                 candidate_sha=candidate.sha,
@@ -4158,24 +4393,35 @@ class Engine:
                 )
         raise AssertionError("unreachable")
 
+    def _reload_shared_state(self) -> RunState:
+        """Load the latest revision while preserving live worker dictionaries.
+
+        Independent reviewers finish concurrently. A wholesale replacement of
+        ``self.state`` would detach the nested worker dictionary that another
+        reviewer's dispatch callback still updates, leaving a terminal attempt
+        recorded as running. Only the committed non-worker fields are adopted;
+        the live worker dictionaries keep their object identity.
+        """
+        live_workers = self.state.workers
+        latest = self.store.load(self.state.run_id)
+        # Deliberately bypass model assignment validation: it would deep-copy
+        # the worker dictionaries and detach the live dispatch references.
+        object.__setattr__(latest, "workers", live_workers)
+        self.state = latest
+        return latest
+
     def _adopt_review_state(self, updated: RunState) -> None:
         """Adopt routing changes without replacing an in-flight dispatch's state.
 
         Another independent reviewer may still be waiting on its process while
         this role commits. Replacing ``self.state`` wholesale would detach the
         nested worker dictionary that its dispatch callbacks update; this keeps
-        the object identity for unrelated fields while taking the committed
-        issue/transaction revision forward.
+        the live worker identities while taking the committed issue and
+        transaction revision forward.
         """
-        current = self.state
-        current.issues = updated.issues
-        current.review_results = updated.review_results
-        current.review_applications = updated.review_applications
-        current.activity = updated.activity
-        current.dependency_record = updated.dependency_record
-        current.operations = updated.operations
-        current.revision = updated.revision
-        current.updated_at = updated.updated_at
+        live_workers = self.state.workers
+        object.__setattr__(updated, "workers", live_workers)
+        self.state = updated
 
     def _verify_review_result_evidence(self, result: ReviewResult, candidate, evidence_digest):
         if result.candidate_sha != candidate.sha:
@@ -4225,26 +4471,21 @@ class Engine:
                 # Send identical evidence to each worker without pretending to judge its cause.
                 for worker in self.manifest.workers:
                     key = f"integration-check-{worker.id}"
-                    issue = self.state.issues.get(key)
-                    if issue is None:
-                        issue = create_system_issue(
-                            key, worker.id, root_issue_id=key, summary=str(exc),
-                            evidence=[(f"integration-check-failure:{worker.id}:"
-                                       f"round-{self.state.round}")],
-                        )
-                        self.state.issues[key] = issue
-                    else:
-                        current = issue.assignments[-1]
-                        if (current.repairs
-                                and current.repairs not in (current.failed_repair_ordinals or [])):
-                            current.failed_repairs += 1
-                            if current.failed_repair_ordinals is None:
-                                current.failed_repair_ordinals = []
-                            current.failed_repair_ordinals.append(current.repairs)
-                        if current.failed_repairs >= self.manifest.limits.max_failed_repairs_per_assignment:
-                            if len(issue.assignments) - 1 >= self.manifest.limits.max_reassignments:
-                                raise Escalation("Integration check repairs exhausted") from exc
-                            issue.assignments.append(AssignmentState(failed_repair_ordinals=[]))
+                    info = self.state.workers[worker.id]
+                    attempt_number = int(info.get("attempt", 0))
+                    issue = self._active_check_issue(
+                        worker, key, attempt_number, str(exc),
+                        [(f"integration-check-failure:{worker.id}:"
+                          f"round-{self.state.round}")])
+                    self._charge_failed_repair_once(issue, attempt_number)
+                    self._record_system_check_result(
+                        issue.id, attempt_id=info.get("attempt_id"),
+                        result="unsuccessful")
+                    current = issue.assignments[-1]
+                    if current.failed_repairs >= self.manifest.limits.max_failed_repairs_per_assignment:
+                        if len(issue.assignments) - 1 >= self.manifest.limits.max_reassignments:
+                            raise Escalation("Integration check repairs exhausted") from exc
+                        issue.assignments.append(AssignmentState(failed_repair_ordinals=[]))
                     info = self.state.workers[worker.id]
                     info.update(checked=False, status="rework")
                     feedback = self.run_dir / f"round-{self.state.round}" / "feedback" / f"integration-{worker.id}.md"
@@ -4256,6 +4497,10 @@ class Engine:
                 return
             for issue in list(self.state.issues.values()):
                 if issue.id.startswith("integration-check-"):
+                    self._record_system_check_result(
+                        issue.id,
+                        attempt_id=self.state.workers.get(issue.worker, {}).get("attempt_id"),
+                        result="successful")
                     self._finish_system_issue(
                         issue.id,
                         [(f"integration-check:{issue.worker}:"

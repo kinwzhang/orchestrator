@@ -469,11 +469,59 @@ def _attempt_status(events: list[dict], attempt_id: str, fallback: str | None) -
 
 def _completed_at(events: list[dict], attempt_id: str) -> str | None:
     """Only a durable terminal event proves completion; never invent a time."""
-    for event in events:
+    for event in _ordered_events(events):
         if (event.get("attempt") == attempt_id
                 and event.get("kind") in _COMPLETION_KINDS | _FAILURE_KINDS | _INTERRUPTION_KINDS):
             return _event_time(event)
     return None
+
+
+def _terminal_duration(events: list[dict], attempt_id: str) -> float | None:
+    """Freeze elapsed time from the exact terminal event for that attempt."""
+    for event in _ordered_events(events):
+        if event.get("attempt") != attempt_id:
+            continue
+        if event.get("kind") not in _COMPLETION_KINDS | _FAILURE_KINDS | _INTERRUPTION_KINDS:
+            continue
+        value = event.get("duration_seconds")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+    return None
+
+
+def terminal_attempt_projection(state: RunState, events: list[dict],
+                                logical_id: str) -> dict | None:
+    """One read-only worker observation shared by status, watch and gateway.
+
+    A completion event bound to the persisted attempt wins over stale running
+    fields. An event for an older attempt never terminates a newer attempt. A
+    missing terminal event leaves completion unavailable rather than inventing
+    one from the current clock.
+    """
+    info = state.workers.get(logical_id)
+    if not isinstance(info, dict):
+        return None
+    attempt_id = info.get("attempt_id")
+    if not isinstance(attempt_id, str):
+        return None
+    status = _attempt_status(events, attempt_id, info.get("status"))
+    if info.get("status") in {"interrupted", "failed"} and status == "running":
+        status = info["status"]
+    duration = _terminal_duration(events, attempt_id)
+    if duration is None and status in {"done", "failed", "interrupted"}:
+        recorded = info.get("duration_seconds")
+        if (info.get("attempt_id") == attempt_id
+                and isinstance(recorded, (int, float))
+                and not isinstance(recorded, bool)):
+            duration = float(recorded)
+    return {
+        "logical_id": logical_id,
+        "attempt_id": attempt_id,
+        "status": status,
+        "started_at": info.get("started_at") if info.get("attempt_id") == attempt_id else None,
+        "completed_at": _completed_at(events, attempt_id),
+        "duration_seconds": duration,
+    }
 
 
 def _ordered_events(events: list[dict]) -> list[dict]:
@@ -728,20 +776,10 @@ def gateway_planner_sessions(state: RunState, events: list[dict]) -> list[dict]:
 def gateway_agent_activity(state: RunState, events: list[dict]) -> list[dict]:
     activity = []
     for logical_id in sorted(state.workers):
-        info = state.workers[logical_id]
-        attempt_id = info.get("attempt_id")
-        if not isinstance(attempt_id, str):
+        projected = terminal_attempt_projection(state, events, logical_id)
+        if projected is None:
             continue
-        status = _attempt_status(events, attempt_id, info.get("status"))
-        if info.get("status") in {"interrupted", "failed"} and status == "running":
-            status = info["status"]
-        activity.append({
-            "logical_id": logical_id,
-            "attempt_id": attempt_id,
-            "status": status,
-            "started_at": info.get("started_at"),
-            "completed_at": _completed_at(events, attempt_id),
-        })
+        activity.append(projected)
     return activity
 
 

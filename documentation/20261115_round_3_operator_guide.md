@@ -171,6 +171,63 @@ are also scrubbed from answers, saved questions and conversation text before the
 broker, the answer store or the Q&A document records them, and the values
 themselves are never written into run state.
 
+## Reviewer completion, watch snapshot and startup
+
+A completed reviewer is reported from the recorded completion of its exact
+attempt, whatever order the two independent reviewers finish in. The terminal
+duration is frozen at that completion; a stale persisted running value in an
+older snapshot, including a snapshot written before this repair, is shown as
+the completed attempt without rewriting the stored history. An event for an
+older attempt never terminates a newer one, and a missing terminal record stays
+unavailable rather than being guessed from the current clock.
+
+Status, the watch table and the console preview now describe the same
+observation. The gateway status carries a structured watch snapshot with the
+same nine columns and rows as the watch command, including the complete
+permitted output text before the console applies its five-line preview. Cell
+text is literal and stripped of terminal control sequences. The ordinary watch
+text remains available in full. Reading status or watch never saves state or
+advances the workflow.
+
+Starting the console with `orch ui` prints its actual reachable loopback origin
+with the real bound port before it begins serving, so a supervising process or
+operator can see the address immediately; requesting port zero still shows the
+allocated port. The announcement contains no access token. If binding fails, no
+success address is printed and the command exits unsuccessfully.
+
+## Checks, retention and the accounting audit
+
+System-check repair results are retained against the exact run, issue,
+assignment, repair ordinal and attempt. An initial check failure opens an issue
+but is not itself a failed repair; an infrastructure retry and an unchanged
+approval revalidation do not consume a repair. A repair that later fails charges
+its ordinal once, and a successful check, a repeated check or a replay cannot
+charge it again. A later failure cannot charge the ordinal of an already
+finished issue; an unrelated failure needs its own lineage.
+
+The audit reconstructs historical repairs from retained dispatch and check
+evidence instead of assuming zero from an empty outcome list. A successful
+reconstruction, a proven incorrect or duplicate charge, and missing or
+conflicting evidence are reported separately, with journal references. The
+audit never edits counters or outcomes, and changing the relevant evidence or
+candidate invalidates a previous clean conclusion. An earlier reopen interval is
+audited too, so a redispatch of a retained worker remains visible after a later
+reopen rather than being hidden by the newest notes.
+
+A worker approved for retained completion is never invoked, even when an older
+launcher cleared its checked marker. Before any work wave, dependency import or
+dispatch, the engine verifies the reviewed pin, the retained handover and the
+approved owned content hashes against the current candidate; valid content is
+marked complete through audited retention, while drift, a missing handover or
+ambiguous lineage stops before any agent call. A retained worker's approved
+guide is included directly from the approved manifest and candidate in the
+documentation review, even when its latest no-edit handover lists no documents.
+Imported dependency commits stay distinct from reviewed owned content.
+
+An empty pass verdict still has accepted-result and completion evidence; it
+simply has no findings to apply, so no review-application row is expected and
+none is invented.
+
 ## Verification and platform evidence
 
 Automated verification for this delivery uses stub agents only. The focused
@@ -185,11 +242,29 @@ HTTP round trip through the command-line gateway for New Development with the
 reported filename shape; and global archive Settings with no run entry, an
 isolated global configuration, a reload and a refused invalid destination.
 
+This repair adds barrier-controlled concurrent-reviewer journeys in both result
+orders, replay of already accepted results without duplicate calls or charges,
+terminal-evidence projection for status, watch and gateway, a structured watch
+snapshot on the real gateway, historical system-check sequences with empty
+outcomes but real repair and check evidence, once-only failed-repair charging,
+retained-worker no-invocation with content-drift and missing-handover refusal,
+every-reopen retention auditing, retained-guide projection from the approved
+manifest, and a real subprocess check that the console announces its reachable
+loopback address before blocking and prints no success address when binding
+fails.
+
 Packaging verification also builds a wheel from the real project offline and
 checks that the delivered console files are present with their source content,
 not merely that the include policy is configured. The full repository suite and
 lint check were also run before this handover; exact commands and outcomes are
 recorded there.
+
+For this run's bounded process restart, operator retesting uses a fresh process
+from the completed worker checkout and, after promotion, a fresh feature
+checkout; no already running server or agent process is hot-patched. Run the
+documented status, watch and UI commands from that fresh checkout and confirm the
+printed address, terminal reviewer state and status table there. Automated and
+prior-review evidence is not a substitute for the operator's human retest.
 
 All evidence in this handover is from native Fedora Linux. Windows and
 PowerShell 7 behaviour, the native Windows picker and a Windows UI were not
