@@ -897,19 +897,21 @@ def _dispatch_operation(store: StateStore, request, entry, feature, state, resol
     if operation == "workflow.action":
         return _gateway_workflow_action(store, request, entry, feature, state, resolution)
     if operation == "conversation.start":
-        return _gateway_conversation_start(store, feature, state, params), None
+        return _gateway_conversation_start(store, feature, state, params, resolution), None
     if operation in {"conversation.attach", "conversation.history",
                      "conversation.finish_planning", "conversation.exit"}:
-        return _gateway_conversation(store, request, feature, state, params), None
+        return _gateway_conversation(store, request, feature, state, params, resolution), None
     if operation == "chat.send":
-        return _gateway_chat_send(store, entry, feature, state, params), None
+        return _gateway_chat_send(store, entry, feature, state, params, resolution), None
     if operation == "answers.save":
-        return _gateway_answers_save(store, entry, params), None
+        return _gateway_answers_save(store, entry, params, resolution), None
     if operation == "answers.notify":
-        return _gateway_answers_notify(store, entry, params), None
+        return _gateway_answers_notify(store, entry, params, resolution), None
     if operation == "models.catalog":
         from orch.conversations import BrokerClient
-        models = BrokerClient(store.data_dir).list_models(params.adapter)
+        models = BrokerClient(
+            store.data_dir, secret_values=_configured_secrets(resolution)).list_models(
+                params.adapter)
         return {"adapter": params.adapter, "available": True,
                 "models": [model.as_dict() if hasattr(model, "as_dict") else vars(model)
                            for model in models]}, None
@@ -1164,9 +1166,31 @@ def _gateway_reopen(store, entry, feature, state, params):
         raise GatewayFault("validation", "invalid_request", str(exc)) from exc
 
 
-def _gateway_conversation_start(store, feature, state, params):
+def _configured_secrets(resolution: ConfigResolution | None) -> list[str]:
+    """Resolve configured redaction values from the environment for one request.
+
+    The names come from configuration; only the resolved values are handed to
+    the persistence boundaries, and they are never written to run state.
+    """
+    names = resolution.config.redaction_env if resolution is not None else ()
+    return [os.environ.get(name, "") for name in names]
+
+
+def _redact_configured(text: str, secrets: list[str]) -> str:
+    """Replace configured secret values before a broker receives any text."""
+    redacted = text
+    for secret in sorted({value for value in secrets if value}, key=len, reverse=True):
+        redacted = redacted.replace(secret, "[REDACTED]")
+    return redacted
+
+
+def _broker_client(store: StateStore, resolution: ConfigResolution | None):
     from orch.conversations import BrokerClient
 
+    return BrokerClient(store.data_dir, secret_values=_configured_secrets(resolution))
+
+
+def _gateway_conversation_start(store, feature, state, params, resolution=None):
     role = "planner" if params.purpose == "planning" else "worker"
     model = feature.models.resolve(role)
     plan = Path(state.workspace["feature_path"]) / ".plans" / state.slug
@@ -1174,7 +1198,7 @@ def _gateway_conversation_start(store, feature, state, params):
                (plan / "requirement.md", plan / "qa.md", plan / "discussion.md")
                if path.is_file()]
     attempt_id = f"conversation-{state.run_id}-{state.round}"
-    view = BrokerClient(store.data_dir).start(
+    view = _broker_client(store, resolution).start(
         attempt_id=attempt_id, adapter=params.adapter, purpose=params.purpose,
         cwd=Path(feature.target_project), model=model.model, reasoning=model.reasoning,
         session_id=params.resume_id, retained_context=context)
@@ -1189,10 +1213,8 @@ def _conversation_dict(view) -> dict:
             "resumed": view.resumed}
 
 
-def _gateway_conversation(store, request, feature, state, params):
-    from orch.conversations import BrokerClient
-
-    client = BrokerClient(store.data_dir)
+def _gateway_conversation(store, request, feature, state, params, resolution=None):
+    client = _broker_client(store, resolution)
     if request.operation == "conversation.attach":
         return {"conversation": _conversation_dict(client.attach(params.conversation_id))}
     if request.operation == "conversation.history":
@@ -1268,7 +1290,8 @@ def _save_answer_to_qa(store, entry, answer) -> None:
     write_qa_document(path, document)
 
 
-def _gateway_answers_save(store, entry, params):
+def _gateway_answers_save(store, entry, params, resolution=None):
+    secrets = _configured_secrets(resolution)
     path = _qa_path(entry)
     try:
         current_hash = __import__("hashlib").sha256(path.read_bytes()).hexdigest()
@@ -1284,16 +1307,15 @@ def _gateway_answers_save(store, entry, params):
         expected_revision=store.answer_revision(state.run_id),
         delivery_id=f"answer-{state.run_id}-{params.question_id}-"
                     f"{params.prior_answer_version or 0}",
-        source="editor", prior_answer_version=params.prior_answer_version)
+        source="editor", prior_answer_version=params.prior_answer_version,
+        secret_values=secrets)
     _save_answer_to_qa(store, entry, answer)
     state = store.load(entry["run_id"])
     answer = answer.model_copy(update={"saved_revision": _run_revision_text(state)})
     return {"answer": _gateway_answer(store, entry, answer)}
 
 
-def _gateway_answers_notify(store, entry, params):
-    from orch.conversations import BrokerClient
-
+def _gateway_answers_notify(store, entry, params, resolution=None):
     state = store.load(entry["run_id"])
     answer, notice = store.notify_answer(
         state.run_id, params.question_id, params.answer_version,
@@ -1303,7 +1325,7 @@ def _gateway_answers_notify(store, entry, params):
     conversation = None
     if params.conversation_id:
         try:
-            view = BrokerClient(store.data_dir).attach(params.conversation_id)
+            view = _broker_client(store, resolution).attach(params.conversation_id)
             conversation = _conversation_dict(view)
         except Exception:  # noqa: BLE001 - a missing bridge must not drop a saved answer
             conversation = None
@@ -1312,17 +1334,20 @@ def _gateway_answers_notify(store, entry, params):
     return {"answer": _gateway_answer(store, entry, answer), "conversation": conversation}
 
 
-def _gateway_chat_send(store, entry, feature, state, params):
-    from orch.conversations import BrokerClient
+def _gateway_chat_send(store, entry, feature, state, params, resolution=None):
+    secrets = _configured_secrets(resolution)
 
     if params.purpose == "testing_feedback":
+        from orch.contracts import redact_secrets
+
         feedback = store.run_dir(state.run_id) / "testing-feedback.md"
         existing = feedback.read_text(encoding="utf-8") if feedback.exists() else "# Testing feedback\n\n"
-        atomic_write(feedback, existing.rstrip() + "\n\n" + params.text.rstrip() + "\n")
+        scrubbed, reasons = redact_secrets(params.text, secrets)
+        atomic_write(feedback, existing.rstrip() + "\n\n" + scrubbed.rstrip() + "\n")
         store.event(state.run_id, "testing_feedback_recorded", document=str(feedback))
         answer = {"question_id": "testing_feedback", "answer_version": 1,
-                  "document": _gateway_ref(feedback), "raw_response": params.text,
-                  "redacted": False, "saved_revision": _run_revision_text(store.load(state.run_id)),
+                  "document": _gateway_ref(feedback), "raw_response": scrubbed,
+                  "redacted": bool(reasons), "saved_revision": _run_revision_text(store.load(state.run_id)),
                   "delivery": {"id": "testing_feedback", "state": "saved",
                                "conversation_id": params.conversation_id}}
         return {"answer": answer}
@@ -1330,14 +1355,15 @@ def _gateway_chat_send(store, entry, feature, state, params):
         state.run_id, params.question_id, params.text,
         expected_revision=store.answer_revision(state.run_id),
         delivery_id=f"chat-{state.run_id}-{params.question_id}-{params.prior_answer_version or 0}",
-        source="chat", prior_answer_version=params.prior_answer_version)
+        source="chat", prior_answer_version=params.prior_answer_version,
+        secret_values=secrets)
     _save_answer_to_qa(store, entry, answer)
     state = store.load(state.run_id)
     answer = answer.model_copy(update={"saved_revision": _run_revision_text(state)})
     try:
-        BrokerClient(store.data_dir).send(
+        _broker_client(store, resolution).send(
             params.conversation_id, f"msg-{state.run_id}-{answer.answer_version}",
-            params.text)
+            _redact_configured(params.text, secrets))
         state = store.load(state.run_id)
         answer = answer.model_copy(update={"delivery_state": "submitted"})
     except Exception:  # noqa: BLE001 - busy/unavailable retains the saved answer

@@ -133,7 +133,10 @@ and consumption by the agent is a third state. Saving never grants approval.
 When a session is busy, the saved answer is retained and reported as saved rather
 than silently treated as a simultaneous turn. Credential-looking content is
 redacted with an explicit label; the system does not claim to recognize every
-possible secret.
+possible secret. Values named by the configured redaction environment setting
+are also scrubbed from answers, saved questions and conversation text before the
+broker, the answer store or the Q&A document records them, and the values
+themselves are never written into run state.
 
 ## Verification and platform evidence
 
@@ -142,7 +145,10 @@ workflow and gateway tests cover the audit outcomes and invalidation, retention
 reporting, structured status, stdout purity, revision and idempotency behavior,
 event replay, one investigation per evidence binding, repository-backed
 integration proof and override, verified archival, resource-bound cleanup
-preview and authorized cleanup closure. The full repository suite and lint
+preview and authorized cleanup closure. Packaging verification also builds a
+wheel from the real project offline and checks that the delivered console files
+are present with their source content, not merely that the include policy is
+configured. The full repository suite and lint
 check were also run before this handover; exact commands and outcomes are
 recorded there.
 
