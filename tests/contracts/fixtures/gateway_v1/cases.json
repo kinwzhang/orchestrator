@@ -254,6 +254,7 @@
               "kind": "stage",
               "output_refs": [],
               "parent_id": null,
+              "predecessor_ids": [],
               "stage": "PLAN",
               "started_at": "2026-11-16T00:00:00+00:00",
               "state": "complete",
@@ -424,6 +425,7 @@
               "kind": "stage",
               "output_refs": [],
               "parent_id": null,
+              "predecessor_ids": [],
               "stage": "PLAN",
               "started_at": "2026-11-16T00:00:00+00:00",
               "state": "complete",
@@ -1256,6 +1258,7 @@
               "kind": "stage",
               "output_refs": [],
               "parent_id": null,
+              "predecessor_ids": [],
               "stage": "PLAN",
               "started_at": "2026-11-16T00:00:00+00:00",
               "state": "complete",
@@ -1569,6 +1572,400 @@
       "version": 1
     }
   },
+  "status_get_fork_join": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "f594652b-46a4-523a-a04f-9e8fa209e24f",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "f594652b-46a4-523a-a04f-9e8fa209e24f",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "stage-prepare-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-plan",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          },
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "attempt-review-a1",
+            "kind": "attempt",
+            "output_refs": [],
+            "parent_id": "stage-plan",
+            "predecessor_ids": [
+              "stage-plan"
+            ],
+            "stage": "REVIEW",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "attempt-review-a1"
+          },
+          {
+            "attempt_id": "a2",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "attempt-review-a2",
+            "kind": "attempt",
+            "output_refs": [],
+            "parent_id": "stage-plan",
+            "predecessor_ids": [
+              "stage-plan"
+            ],
+            "stage": "REVIEW",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "attempt-review-a2"
+          },
+          {
+            "attempt_id": null,
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-review-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [
+              "attempt-review-a1",
+              "attempt-review-a2"
+            ],
+            "stage": "REVIEW",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "visit-2"
+          },
+          {
+            "attempt_id": null,
+            "completed_at": null,
+            "id": "stage-prepare-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [
+              "stage-review-1"
+            ],
+            "stage": "PREPARE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "running",
+            "visit_id": "visit-3"
+          },
+          {
+            "attempt_id": null,
+            "completed_at": null,
+            "id": "placeholder-merge",
+            "kind": "placeholder",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "MERGE",
+            "started_at": null,
+            "state": "future",
+            "visit_id": "placeholder-merge"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_legacy": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "78258093-c598-55ff-ac16-31f94cb77588",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "78258093-c598-55ff-ac16-31f94cb77588",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "stage-prepare",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-plan",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          },
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-prepare",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "stage": "PREPARE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_retry": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "f7e9943a-a4e5-5ed5-bdd6-df48668ee78a",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "f7e9943a-a4e5-5ed5-bdd6-df48668ee78a",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "stage-review-2",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-plan",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          },
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "attempt-code-a1",
+            "kind": "attempt",
+            "output_refs": [],
+            "parent_id": "stage-plan",
+            "predecessor_ids": [
+              "stage-plan"
+            ],
+            "stage": "CODE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "attempt-code-a1"
+          },
+          {
+            "attempt_id": "a2",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "attempt-code-a2",
+            "kind": "retry",
+            "output_refs": [],
+            "parent_id": "stage-plan",
+            "predecessor_ids": [
+              "attempt-code-a1"
+            ],
+            "stage": "CODE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "failed",
+            "visit_id": "attempt-code-a2"
+          },
+          {
+            "attempt_id": "a3",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "attempt-code-a3",
+            "kind": "retry",
+            "output_refs": [],
+            "parent_id": "stage-plan",
+            "predecessor_ids": [
+              "attempt-code-a2"
+            ],
+            "stage": "CODE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "attempt-code-a3"
+          },
+          {
+            "attempt_id": null,
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-review-2",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [
+              "attempt-code-a3"
+            ],
+            "stage": "REVIEW",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "visit-2"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
   "status_get_success": {
     "exit_status": 0,
     "request": {
@@ -1615,6 +2012,7 @@
             "kind": "stage",
             "output_refs": [],
             "parent_id": null,
+            "predecessor_ids": [],
             "stage": "PLAN",
             "started_at": "2026-11-16T00:00:00+00:00",
             "state": "complete",
@@ -1708,6 +2106,7 @@
               "kind": "stage",
               "output_refs": [],
               "parent_id": null,
+              "predecessor_ids": [],
               "stage": "PLAN",
               "started_at": "2026-11-16T00:00:00+00:00",
               "state": "complete",
