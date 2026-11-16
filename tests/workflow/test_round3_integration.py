@@ -321,3 +321,174 @@ def test_validate_package_draft_never_claims_readiness(tmp_path, capsys):
     code = main(["validate", "package", str(plan), "--draft"])
     assert code == 0
     assert "Valid package" in capsys.readouterr().out
+
+
+# -- R3 causal timeline projection ------------------------------------------
+
+
+def _events(store: StateStore) -> list[dict]:
+    return store.events("demo-1")
+
+
+def _node(nodes, node_id):
+    return next(node for node in nodes if node.id == node_id)
+
+
+def test_timeline_forks_parallel_attempts_and_joins_their_completions(tmp_path):
+    state = _state(stage="REVIEW")
+    store = StateStore(tmp_path / "state")
+    store.save(state)
+    store.event("demo-1", "transition", phase="RUNNING", stage="WORK", cycle=1)
+    store.event("demo-1", "dispatch_intent", agent="w1", attempt="w1-1-1", role="worker")
+    store.event("demo-1", "dispatch_intent", agent="w2", attempt="w2-1-1", role="worker")
+    store.event("demo-1", "agent_completed", agent="w1", attempt="w1-1-1")
+    store.event("demo-1", "agent_completed", agent="w2", attempt="w2-1-1")
+    store.event("demo-1", "transition", phase="RUNNING", stage="REVIEW", cycle=1)
+    store.event("demo-1", "dispatch_intent", agent="code", attempt="code-1-1",
+                role="code_reviewer")
+    store.event("demo-1", "agent_completed", agent="code", attempt="code-1-1")
+    store.event("demo-1", "transition", phase="RUNNING", stage="MERGE", cycle=1)
+    nodes = gateway_nodes(state, _events(store))
+
+    work = _node(nodes, "stage-work-1")
+    review = _node(nodes, "stage-review-2")
+    merge = _node(nodes, "stage-merge-3")
+    first = _node(nodes, "attempt-w1-1-1")
+    second = _node(nodes, "attempt-w2-1-1")
+    reviewer = _node(nodes, "attempt-code-1-1")
+
+    # Work follows the completed planning visit; parallel attempts then fork
+    # from that same evidenced stage, not from each other.
+    assert work.predecessor_ids == ["stage-plan"]
+    assert first.predecessor_ids == ["stage-work-1"]
+    assert second.predecessor_ids == ["stage-work-1"]
+    assert first.parent_id == second.parent_id == "stage-work-1"
+    # The join names both completions, in stable event order.
+    assert review.predecessor_ids == ["attempt-w1-1-1", "attempt-w2-1-1"]
+    assert reviewer.predecessor_ids == ["stage-review-2"]
+    assert merge.predecessor_ids == ["attempt-code-1-1"]
+    # Every referenced edge exists inside the snapshot and no cycle is possible.
+    ids = {node.id for node in nodes}
+    for node in nodes:
+        assert set(node.predecessor_ids) <= ids
+        assert node.id not in node.predecessor_ids
+
+
+def test_timeline_retry_follows_its_own_failed_attempt(tmp_path):
+    state = _state(stage="REVIEW")
+    store = StateStore(tmp_path / "state")
+    store.save(state)
+    store.event("demo-1", "transition", phase="RUNNING", stage="WORK", cycle=1)
+    store.event("demo-1", "dispatch_intent", agent="w1", attempt="w1-1-1", role="worker")
+    store.event("demo-1", "agent_failed", agent="w1", attempt="w1-1-1", error="failed")
+    store.event("demo-1", "dispatch_intent", agent="w1", attempt="w1-1-2", role="worker")
+    store.event("demo-1", "agent_failed", agent="w1", attempt="w1-1-2", error="failed again")
+    store.event("demo-1", "dispatch_intent", agent="w1", attempt="w1-1-3", role="worker")
+    store.event("demo-1", "agent_completed", agent="w1", attempt="w1-1-3")
+    store.event("demo-1", "transition", phase="RUNNING", stage="REVIEW", cycle=1)
+    nodes = gateway_nodes(state, _events(store))
+
+    first = _node(nodes, "attempt-w1-1-1")
+    second = _node(nodes, "attempt-w1-1-2")
+    third = _node(nodes, "attempt-w1-1-3")
+    review = _node(nodes, "stage-review-2")
+    assert (first.kind, second.kind, third.kind) == ("attempt", "retry", "retry")
+    assert (first.state, second.state, third.state) == ("failed", "failed", "complete")
+    assert first.predecessor_ids == ["stage-work-1"]
+    assert second.predecessor_ids == ["attempt-w1-1-1"]
+    assert third.predecessor_ids == ["attempt-w1-1-2"]
+    # Only the successful retry is completion evidence for the next stage.
+    assert review.predecessor_ids == ["attempt-w1-1-3"]
+
+
+def test_timeline_reopened_stage_gets_distinct_visits_and_bound_edges(tmp_path):
+    state = _state(stage="WORK")
+    store = StateStore(tmp_path / "state")
+    store.save(state)
+    store.event("demo-1", "transition", phase="RUNNING", stage="WORK", cycle=1)
+    store.event("demo-1", "dispatch_intent", agent="w1", attempt="w1-1-1", role="worker")
+    store.event("demo-1", "agent_completed", agent="w1", attempt="w1-1-1")
+    store.event("demo-1", "transition", phase="RUNNING", stage="CHECK", cycle=1)
+    store.event("demo-1", "transition", phase="RUNNING", stage="WORK", cycle=2)
+    store.event("demo-1", "dispatch_intent", agent="w1", attempt="w1-2-1", role="worker")
+    nodes = gateway_nodes(state, _events(store))
+
+    first = _node(nodes, "stage-work-1")
+    check = _node(nodes, "stage-check-2")
+    reopened = _node(nodes, "stage-work-3")
+    assert first.visit_id == "visit-1"
+    assert reopened.visit_id == "visit-3"
+    assert first.id != reopened.id
+    assert check.predecessor_ids == ["attempt-w1-1-1"]
+    assert reopened.predecessor_ids == ["stage-check-2"]
+    retried = _node(nodes, "attempt-w1-2-1")
+    # A fresh dispatch in the reopened visit is contained by that visit; it does
+    # not claim the old completed attempt as a causal predecessor.
+    assert retried.parent_id == "stage-work-3"
+    assert retried.predecessor_ids == ["stage-work-3"]
+
+
+def test_timeline_legacy_state_without_journal_evidence_invents_no_edges(tmp_path):
+    state = _state(phase="DRAFT", stage="WORK")
+    store = StateStore(tmp_path / "state")
+    store.save(state)
+    nodes = gateway_nodes(state, _events(store))
+    stages = [node for node in nodes if node.kind == "stage"]
+    assert len(stages) == 1
+    assert stages[0].stage == "WORK"
+    assert stages[0].predecessor_ids == []
+    assert all(node.kind != "attempt" for node in nodes)
+
+
+def test_attempt_output_refs_are_bound_to_the_dispatching_attempt(tmp_path):
+    state = _state(stage="CHECK")
+    store = StateStore(tmp_path / "state")
+    store.save(state)
+    old_output = tmp_path / "old-output.md"
+    atomic_write(old_output, "# Old handover\n")
+    state = store.load("demo-1")
+    state.workers = {"w1": {"status": "done", "attempt_id": "w1-1-2",
+                            "output": str(tmp_path / "new-output.md")}}
+    state = store.save(state)
+    store.event("demo-1", "transition", phase="RUNNING", stage="WORK", cycle=1)
+    store.event("demo-1", "dispatch_intent", agent="w1", attempt="w1-1-1",
+                role="worker", output=str(old_output))
+    nodes = gateway_nodes(state, _events(store))
+    attempt = _node(nodes, "attempt-w1-1-1")
+    assert len(attempt.output_refs) == 1
+    assert Path(attempt.output_refs[0].path) == old_output.resolve()
+    # The current worker row names another attempt, so it never leaks here.
+    assert all(Path(ref.path) != tmp_path / "new-output.md"
+               for ref in attempt.output_refs)
+
+
+def test_reviewer_activity_uses_terminal_evidence_in_either_result_order(tmp_path):
+    from orch.reporting import gateway_agent_activity
+
+    for index, order in enumerate((("agent_completed", "process_completed"),
+                                   ("process_completed", "agent_completed"))):
+        state = _state(stage="REVIEW")
+        state.workers = {"code-reviewer": {
+            "status": "done", "role": "code_reviewer", "attempt": 1,
+            "attempt_id": "code-reviewer-1-1"}}
+        store = StateStore(tmp_path / f"state-{index}")
+        store.save(state)
+        store.event("demo-1", "transition", phase="RUNNING", stage="REVIEW", cycle=1)
+        store.event("demo-1", "dispatch_intent", agent="code-reviewer",
+                    attempt="code-reviewer-1-1", role="code_reviewer")
+        for kind in order:
+            store.event("demo-1", kind, agent="code-reviewer",
+                        attempt="code-reviewer-1-1")
+        events = store.events("demo-1")
+        activity = gateway_agent_activity(state, events)
+        reviewer = next(item for item in activity
+                        if item["attempt_id"] == "code-reviewer-1-1")
+        assert reviewer["status"] == "done"
+        assert reviewer["completed_at"] is not None
+        # Replaying the same projection is stable and never invents a new time.
+        assert gateway_agent_activity(state, events) == activity
+        nodes = gateway_nodes(state, events)
+        # A completed review attempt stays distinct from stage advancement.
+        assert _node(nodes, "attempt-code-reviewer-1-1").state == "complete"
+        assert _node(nodes, "stage-review-1").state == "running"
+        assert _node(nodes, "stage-review-1").completed_at is None

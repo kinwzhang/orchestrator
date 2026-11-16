@@ -476,37 +476,79 @@ def _completed_at(events: list[dict], attempt_id: str) -> str | None:
     return None
 
 
+def _ordered_events(events: list[dict]) -> list[dict]:
+    """Stable journal order; the numeric event id is authoritative."""
+    def key(event: dict):
+        value = event.get("id")
+        ordinal = value if isinstance(value, int) and not isinstance(value, bool) else 0
+        return (ordinal, str(event.get("time") or ""))
+    return sorted(events, key=key)
+
+
+def _attempt_output_refs(state: RunState, attempt_id: str, event: dict) -> list[dict]:
+    """Evidence bound to this exact attempt, never to a later replacement.
+
+    The dispatch intent records the output path before the process starts; the
+    persisted worker row is consulted only when it still names the same attempt
+    identity. A missing file stays an honest empty list.
+    """
+    import hashlib
+
+    candidates = [event.get("output")]
+    for info in state.workers.values():
+        if info.get("attempt_id") == attempt_id:
+            candidates.append(info.get("output"))
+            break
+    for candidate in candidates:
+        if not isinstance(candidate, str):
+            continue
+        path = Path(candidate)
+        if not path.is_file():
+            continue
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            continue
+        return [{"path": str(path.resolve()), "sha256": digest}]
+    return []
+
+
 def gateway_nodes(state: RunState, events: list[dict]) -> list:
     from orch.contracts import GatewayNode
 
-    raw: list[dict] = []
-    stage_visits = 0
-    current: dict | None = None
+    events = _ordered_events(events)
+    visits: list[dict] = []
+    current_visit: dict | None = None
+    visit_count = 0
 
-    def close(moment: str | None):
-        nonlocal current
-        if current is not None and current["completed_at"] is None:
-            current["completed_at"] = moment or current["started_at"]
-            current["state"] = "complete"
-        current = None
+    def close_visit(moment: str | None):
+        nonlocal current_visit
+        if current_visit is not None and current_visit["completed_at"] is None:
+            current_visit["completed_at"] = moment or current_visit["started_at"]
+            current_visit["state"] = "complete"
+        current_visit = None
 
     planned = any(event.get("agent") == "planner" for event in events) or state.phase in {
         "DISCUSSING", "PLAN_READY", "APPROVED", "RUNNING", "AWAITING_TEST", "DONE"}
     if planned:
-        visits = [event for event in events if event.get("agent") == "planner"
-                  and event.get("kind") in {"dispatch_intent", "process_started",
-                                            "planning_exited", "planning_interrupted"}]
-        started = next((_event_time(event) for event in visits
+        planner_events = [event for event in events if event.get("agent") == "planner"
+                          and event.get("kind") in {"dispatch_intent", "process_started",
+                                                    "planning_exited", "planning_interrupted"}]
+        started = next((_event_time(event) for event in planner_events
                         if event.get("kind") in {"dispatch_intent", "process_started"}), None)
-        completed = next((_event_time(event) for event in reversed(visits)
-                          if event.get("kind") in {"planning_exited", "planning_interrupted"}), None)
+        completed = next((_event_time(event) for event in reversed(planner_events)
+                          if event.get("kind") in {"planning_exited", "planning_interrupted"}),
+                         None)
         state_name = "complete" if completed else ("running" if state.phase == "DISCUSSING"
                                                    else "complete")
-        raw.append({
-            "id": "stage-plan", "parent_id": None, "visit_id": "plan-1", "attempt_id": None,
-            "stage": "PLAN", "kind": "stage", "state": state_name,
-            "started_at": started, "completed_at": completed,
-        })
+        current_visit = {
+            "id": "stage-plan", "stage": "PLAN", "visit_id": "plan-1",
+            "started_at": started, "completed_at": completed, "state": state_name,
+            "start_event_id": None, "predecessor_ids": [],
+        }
+        visits.append(current_visit)
+        if completed:
+            current_visit = None
 
     for event in events:
         if event.get("kind") != "transition":
@@ -515,78 +557,130 @@ def gateway_nodes(state: RunState, events: list[dict]) -> list:
         if not isinstance(stage, str) or stage not in _CANONICAL_STAGES:
             continue
         moment = _event_time(event)
-        if current is not None and current["stage"] == stage:
+        if current_visit is not None and current_visit["stage"] == stage:
             continue
-        close(moment)
-        stage_visits += 1
-        current = {
-            "id": f"stage-{stage.lower()}-{stage_visits}",
-            "parent_id": None,
-            "visit_id": f"visit-{stage_visits}",
-            "attempt_id": None,
+        close_visit(moment)
+        visit_count += 1
+        current_visit = {
+            "id": f"stage-{stage.lower()}-{visit_count}",
             "stage": stage,
-            "kind": "stage",
-            "state": "running",
-            "started_at": moment,
-            "completed_at": None,
+            "visit_id": f"visit-{visit_count}",
+            "started_at": moment, "completed_at": None, "state": "running",
+            "start_event_id": event.get("id"), "predecessor_ids": [],
         }
-        raw.append(current)
+        visits.append(current_visit)
 
-    if current is None and state.stage in _CANONICAL_STAGES and not any(
-            item["kind"] == "stage" for item in raw):
-        stage_visits += 1
-        raw.append({
-            "id": f"stage-{state.stage.lower()}-{stage_visits}",
-            "parent_id": None, "visit_id": f"visit-{stage_visits}", "attempt_id": None,
-            "stage": state.stage, "kind": "stage", "state": "running",
-            "started_at": state.started_at, "completed_at": None,
-        })
+    if not visits and state.stage in _CANONICAL_STAGES:
+        visit_count += 1
+        current_visit = {
+            "id": f"stage-{state.stage.lower()}-{visit_count}",
+            "stage": state.stage, "visit_id": f"visit-{visit_count}",
+            "started_at": state.started_at, "completed_at": None, "state": "running",
+            "start_event_id": None, "predecessor_ids": [],
+        }
+        visits.append(current_visit)
 
-    nodes = [GatewayNode(**item) for item in raw]
-    active_stage = next((node for node in reversed(nodes) if node.state == "running"), None)
-
-    seen: dict[str, int] = {}
-    attempt_nodes = []
+    # Attempts are bound to the visit that was active at dispatch time, never
+    # to whichever stage happens to be running when the snapshot is rendered.
+    attempts: list[dict] = []
+    by_logical: dict[str, dict] = {}
+    active: dict | None = visits[0] if visits and visits[0]["id"] == "stage-plan" else None
+    visit_index = 0 if active is not None else -1
     for event in events:
+        while (visit_index + 1 < len(visits)
+               and visits[visit_index + 1].get("start_event_id") is not None
+               and visits[visit_index + 1]["start_event_id"] == event.get("id")):
+            visit_index += 1
+            active = visits[visit_index]
         if event.get("kind") != "dispatch_intent":
             continue
         logical = event.get("agent")
         attempt_id = event.get("attempt")
         if not isinstance(logical, str) or not isinstance(attempt_id, str):
             continue
-        seen[logical] = seen.get(logical, 0) + 1
-        kind = "retry" if seen[logical] > 1 else "attempt"
         related = _events_for_attempt(events, attempt_id)
         failed = any(item.get("kind") in _FAILURE_KINDS for item in related)
         interrupted = any(item.get("kind") in _INTERRUPTION_KINDS for item in related)
         complete = any(item.get("kind") in _COMPLETION_KINDS for item in related)
         node_state = ("failed" if failed else "interrupted" if interrupted
                       else "complete" if complete else "running")
-        attempt_nodes.append(GatewayNode(
-            id=f"attempt-{attempt_id}", parent_id=(active_stage.id if active_stage else None),
-            visit_id=f"attempt-{attempt_id}", attempt_id=attempt_id,
-            stage=event.get("role") or logical, kind=kind, state=node_state,
-            started_at=_event_time(event), completed_at=_completed_at(events, attempt_id)))
-    nodes.extend(attempt_nodes)
+        prior = by_logical.get(logical)
+        attempt = {
+            "id": f"attempt-{attempt_id}",
+            "logical": logical,
+            "attempt_id": attempt_id,
+            "visit_id": f"attempt-{attempt_id}",
+            "parent_id": active["id"] if active is not None else None,
+            "stage": event.get("role") or logical,
+            "kind": "retry" if prior is not None else "attempt",
+            "state": node_state,
+            "started_at": _event_time(event),
+            "completed_at": _completed_at(events, attempt_id),
+            "previous_id": prior["id"] if prior is not None else None,
+            "previous_state": prior["state"] if prior is not None else None,
+            "previous_parent": prior["parent_id"] if prior is not None else None,
+            "output_refs": _attempt_output_refs(state, attempt_id, event),
+        }
+        if prior is None:
+            attempt["predecessor_ids"] = ([active["id"]] if active is not None else [])
+        elif (prior["state"] in {"failed", "interrupted"}
+              or prior["parent_id"] == attempt["parent_id"]):
+            attempt["predecessor_ids"] = [prior["id"]]
+        else:
+            attempt["predecessor_ids"] = ([active["id"]] if active is not None else [])
+        attempts.append(attempt)
+        by_logical[logical] = attempt
 
+    for index, visit in enumerate(visits):
+        if index == 0:
+            visit["predecessor_ids"] = []
+            continue
+        previous = visits[index - 1]
+        latest: dict[str, dict] = {}
+        for attempt in attempts:
+            if attempt["parent_id"] == previous["id"]:
+                latest[attempt["logical"]] = attempt
+        joined = [attempt["id"] for attempt in attempts
+                  if attempt["parent_id"] == previous["id"]
+                  and latest.get(attempt["logical"]) is attempt
+                  and attempt["state"] == "complete"]
+        # A join names every evidenced completion; with no attempt evidence the
+        # sequence falls back to the previous visit rather than an invented node.
+        visit["predecessor_ids"] = joined or [previous["id"]]
+
+    # A stage that was never observed is a future placeholder, not an edge.
+    nodes = [GatewayNode(**{**{key: value for key, value in visit.items()
+                               if key != "start_event_id"},
+                            "parent_id": None, "attempt_id": None,
+                            "kind": "stage"}) for visit in visits]
+    nodes.extend(GatewayNode(**{
+        key: value for key, value in attempt.items()
+        if key not in {"logical", "previous_id", "previous_state", "previous_parent"}
+    }) for attempt in attempts)
+
+    attempt_by_attempt_id = {attempt["attempt_id"]: attempt for attempt in attempts}
     for event in events:
         kind = event.get("kind")
         if kind in _INTERRUPTION_KINDS:
+            related = attempt_by_attempt_id.get(event.get("attempt"))
             nodes.append(GatewayNode(
                 id=f"interruption-{event.get('id')}",
-                parent_id=(active_stage.id if active_stage else None),
+                parent_id=(related["parent_id"] if related else None),
                 visit_id=f"interruption-{event.get('id')}",
-                attempt_id=event.get("attempt") if isinstance(event.get("attempt"), str) else None,
+                attempt_id=(event.get("attempt") if isinstance(event.get("attempt"), str)
+                            else None),
                 stage="INTERRUPTION", kind="interruption", state="interrupted",
-                started_at=_event_time(event), completed_at=_event_time(event)))
+                started_at=_event_time(event), completed_at=_event_time(event),
+                predecessor_ids=[related["id"]] if related else []))
         elif kind == "escalated":
+            related = attempt_by_attempt_id.get(event.get("attempt"))
             nodes.append(GatewayNode(
                 id=f"failure-{event.get('id')}",
-                parent_id=(active_stage.id if active_stage else None),
+                parent_id=(related["parent_id"] if related else None),
                 visit_id=f"failure-{event.get('id')}", attempt_id=None,
                 stage="FAILURE", kind="failure", state="failed",
-                started_at=_event_time(event), completed_at=_event_time(event)))
-
+                started_at=_event_time(event), completed_at=_event_time(event),
+                predecessor_ids=[related["id"]] if related else []))
     visited = {node.stage for node in nodes if node.kind == "stage"}
     for stage in _CANONICAL_STAGES:
         if stage in visited:
