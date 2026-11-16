@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import time
+from collections.abc import Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,8 +19,10 @@ from orch.contracts import (
     SUPPORTED_STATE_SCHEMA_VERSIONS,
     ContractError,
     EvidenceConflictError,
+    PlanningAnswer,
     ReviewApplication,
     RunState,
+    redact_secrets,
 )
 
 # Internal writer locks tolerate brief contention (for example a control
@@ -490,3 +493,200 @@ class StateStore:
 
         atomic_write(self.run_dir(state.run_id) / "issues.md", issues_markdown(state))
         self.render_log(state.run_id)
+
+    # ------------------------------------------------------------------
+    # Round-three durable records: answers, receipts and closure evidence
+    # ------------------------------------------------------------------
+
+    def _answers_path(self, run_id: str) -> Path:
+        return self.run_dir(run_id) / "answers.json"
+
+    def load_answers(self, run_id: str) -> dict:
+        path = self._answers_path(run_id)
+        if not path.exists():
+            return {"revision": 0, "questions": {}, "deliveries": {}}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ContractError(f"{path}: corrupt answers record: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ContractError(f"{path}: corrupt answers record: expected an object")
+        data.setdefault("revision", 0)
+        data.setdefault("questions", {})
+        data.setdefault("deliveries", {})
+        return data
+
+    def answer_revision(self, run_id: str) -> str:
+        return f"run:{run_id}:{self.load_answers(run_id)['revision']}"
+
+    def save_answer(self, run_id: str, question_id: str, raw_response: str, *,
+                    expected_revision: str, delivery_id: str, source: str,
+                    session_id: str = "runtime", question_text: str = "",
+                    question_order: int | None = None,
+                    prior_answer_version: int | None = None,
+                    secret_values: Sequence[str] = ()) -> PlanningAnswer:
+        """Atomically persist one answer version with idempotency before staleness.
+
+        A replay of the same delivery identity returns the retained record even
+        when the run has moved on; a changed payload under an existing delivery
+        identity is an idempotency conflict and writes nothing. Raw text is
+        preserved exactly unless a credential is detected, in which case the
+        stored record is explicitly marked redacted.
+        """
+        path = self._answers_path(run_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self.lock(f"answers-{run_id}", timeout=WRITER_LOCK_TIMEOUT):
+            data = self.load_answers(run_id)
+            existing = data["deliveries"].get(delivery_id)
+            if existing is not None:
+                request_hash = hashlib.sha256(
+                    json.dumps({"question_id": question_id, "raw_response": raw_response},
+                               sort_keys=True, ensure_ascii=False).encode("utf-8")
+                ).hexdigest()
+                if existing.get("request_hash") != request_hash:
+                    raise EvidenceConflictError(
+                        f"{path}: delivery {delivery_id} already carries different content")
+                return PlanningAnswer.model_validate(existing["answer"])
+            current_revision = f"run:{run_id}:{data['revision']}"
+            if expected_revision != current_revision:
+                raise EvidenceConflictError(
+                    f"{path}: stale answer revision {expected_revision}; current is {current_revision}")
+            history = [PlanningAnswer.model_validate(item)
+                       for item in data["questions"].get(question_id, [])]
+            version = history[-1].answer_version + 1 if history else 1
+            if prior_answer_version is not None and prior_answer_version != version - 1:
+                raise EvidenceConflictError(
+                    f"{path}: question {question_id} prior version does not match history")
+            recorded = source if source in {"chat", "editor", "import"} else "import"
+            scrubbed, reasons = redact_secrets(raw_response, secret_values)
+            answer = PlanningAnswer(
+                session_id=session_id,
+                question_id=question_id,
+                question_order=question_order or (history[-1].question_order if history else
+                                                  len(data["questions"]) + 1),
+                question_text=question_text or (history[-1].question_text if history else
+                                                f"Question {question_id}"),
+                answer_version=version,
+                raw_response=scrubbed,
+                source=recorded,
+                prior_version=(version - 1) if history else None,
+                recorded_at=timestamp(),
+                redacted=bool(reasons),
+                redaction_reason=("; ".join(sorted(set(reasons))) if reasons else None),
+                saved_revision=f"run:{run_id}:{data['revision'] + 1}",
+                delivery_id=delivery_id,
+                delivery_state="saved",
+            )
+            data["questions"].setdefault(question_id, []).append(
+                answer.model_dump(mode="json"))
+            data["revision"] += 1
+            request_hash = hashlib.sha256(
+                json.dumps({"question_id": question_id, "raw_response": raw_response},
+                           sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+            data["deliveries"][delivery_id] = {
+                "request_hash": request_hash,
+                "answer": answer.model_dump(mode="json"),
+            }
+            atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False))
+            return answer
+
+    def notify_answer(self, run_id: str, question_id: str, answer_version: int, *,
+                      delivery_id: str | None = None) -> tuple[PlanningAnswer, Path]:
+        """Mark an answer submitted and write the visible reread notice."""
+        path = self._answers_path(run_id)
+        with self.lock(f"answers-{run_id}", timeout=WRITER_LOCK_TIMEOUT):
+            data = self.load_answers(run_id)
+            history = [PlanningAnswer.model_validate(item)
+                       for item in data["questions"].get(question_id, [])]
+            match = next((item for item in history if item.answer_version == answer_version), None)
+            if match is None:
+                raise ContractError(f"{path}: question {question_id} has no version {answer_version}")
+            updated = match.model_copy(update={"delivery_state": "submitted"})
+            for index, item in enumerate(data["questions"][question_id]):
+                if PlanningAnswer.model_validate(item).answer_version == answer_version:
+                    data["questions"][question_id][index] = updated.model_dump(mode="json")
+            if delivery_id and delivery_id in data["deliveries"]:
+                data["deliveries"][delivery_id]["answer"] = updated.model_dump(mode="json")
+            data["revision"] += 1
+            atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False))
+            notice = self.run_dir(run_id) / "answer_notification.md"
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            atomic_write(notice, (
+                "# Answer saved\n\n"
+                f"Question: {question_id}\n\n"
+                f"Answer version: {answer_version}\n\n"
+                f"Record: {path}\n\n"
+                f"SHA-256: {digest}\n\n"
+                "Reread the persisted answer before continuing. Saving never grants approval.\n"))
+            return updated, notice
+
+    def consume_answer(self, run_id: str, question_id: str, answer_version: int) -> PlanningAnswer:
+        """Record explicit agent acknowledgement, never inferred from Save."""
+        path = self._answers_path(run_id)
+        with self.lock(f"answers-{run_id}", timeout=WRITER_LOCK_TIMEOUT):
+            data = self.load_answers(run_id)
+            history = [PlanningAnswer.model_validate(item)
+                       for item in data["questions"].get(question_id, [])]
+            match = next((item for item in history if item.answer_version == answer_version), None)
+            if match is None:
+                raise ContractError(f"{path}: question {question_id} has no version {answer_version}")
+            updated = match.model_copy(update={"delivery_state": "consumed"})
+            for index, item in enumerate(data["questions"][question_id]):
+                if PlanningAnswer.model_validate(item).answer_version == answer_version:
+                    data["questions"][question_id][index] = updated.model_dump(mode="json")
+            data["revision"] += 1
+            atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False))
+            return updated
+
+    def load_receipts(self, run_id: str) -> dict:
+        path = self.run_dir(run_id) / "receipts.json"
+        if not path.exists():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ContractError(f"{path}: corrupt receipt store: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ContractError(f"{path}: corrupt receipt store: expected an object")
+        return data
+
+    def record_receipt(self, run_id: str, request_id: str, *,
+                       request_hash: str, state: str,
+                       response: dict | None = None) -> dict:
+        """Persist gateway idempotency intent/outcome before and after effects."""
+        path = self.run_dir(run_id) / "receipts.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with self.lock(f"receipts-{run_id}", timeout=WRITER_LOCK_TIMEOUT):
+            data = self.load_receipts(run_id)
+            entry = data.get(request_id, {})
+            if entry and entry.get("request_hash") != request_hash:
+                raise EvidenceConflictError(
+                    f"{path}: request {request_id} was already used for different content")
+            entry.update({"request_hash": request_hash, "state": state,
+                          "updated_at": timestamp()})
+            if response is not None:
+                entry["response"] = response
+            data[request_id] = entry
+            atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False))
+            return entry
+
+    def save_record(self, run_id: str, name: str, value) -> Path:
+        """Atomically persist one typed closure record under the run directory."""
+        _safe_component(name, "record name")
+        path = self.run_dir(run_id) / f"{name}.json"
+        payload = value.model_dump(mode="json") if hasattr(value, "model_dump") else value
+        atomic_write(path, json.dumps(payload, indent=2, ensure_ascii=False))
+        return path
+
+    def load_record(self, run_id: str, name: str) -> dict:
+        path = self.run_dir(run_id) / f"{name}.json"
+        if not path.exists():
+            raise ContractError(f"{path}: closure record does not exist")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ContractError(f"{path}: corrupt closure record: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ContractError(f"{path}: corrupt closure record: expected an object")
+        return data

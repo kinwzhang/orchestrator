@@ -1,0 +1,105 @@
+# orch round three: lifecycle integrity and interactive UI
+
+## Planning mandate
+
+Plan the third enhancement round for orch, including the complete round-three backlog and the supplied Web UI requirement below. These are planning inputs, not execution approval. Start with a requirement-gap assessment and focused questions; explicitly report if no gaps are identified. Settle scope, dependencies, acceptance and delivery order with the operator before marking discussion ready. Do not silently drop requirements or infer approval from a planner chat message.
+
+CLI remains preferred and fully supported. The UI must use the same workflow authority and durable evidence, not a parallel lifecycle. Resolve how interactive planner sessions, streaming, user messages, approval and graceful exit work with current agent capabilities. Resolve the distinction between planner readiness and recorded execution approval, and between independent reviewers and human acceptance. Resolve browser-local UI timestamps versus system-local CLI timestamps while preserving UTC records. Define the local browser/server file-selection boundary, supported hosting/access model and safe filesystem scope. Resolve archive availability after delivery acceptance versus verified integration and final cleanup. These are open planning questions, not predetermined implementation choices. Do not build UI code during planning.
+
+## Confirmed round-two defects requiring fixes
+
+Alongside the deterministic audit, explicitly plan fixes for completed-worker retention across reopen, repair outcome attribution, and retained documentation review inputs. Round-two investigation confirmed that reopen unchecked all workers and redispatched completed W03 despite the approved retention instruction. Its unchanged retained-file declaration failed against an empty new diff; declaring no changed files would have omitted retained documentation from review. That failure charged ordinal one on an already finished issue whose earlier repair had succeeded. Avoid creating artificial edits to preserve review inputs, or charging unchanged revalidation against historical repairs. Preserve counters and lineage; diagnose inconsistent historical records through supported audited mechanisms rather than manual state edits.
+
+Read external round-two investigation evidence at /home/zwj808/.local/state/orch/runs/orch-round-2-2286d3e6/w03_reopen_investigation.md and cycle_two_invocation_unknown.md if present. Archived fallback: /home/zwj808/PycharmProjects/orc2610_archives/20261115_round_2_completed_124205. Round-two unknown invocation identities were expected because its launcher predated capture; do not backfill from preferences or dispatch/completion strings. Historical runs are evidence, not dispatch targets.
+
+## Delivery documentation principle
+
+Product documentation stays alongside code and tests in each assigned worker worktree and implementation commit. Do not create separate documentation branches. Plans, handovers, verdicts, investigation exchanges and orchestration evidence stay in external plan/run locations and must be excluded from the final project integration. Explicit orch product requirements, backlogs and operator guides belong in the project. Read canonical repository AGENTS.md, including the operator's uncommitted documentation-principle update; the feature checkout may initially contain its earlier committed version. Preserve unrelated local changes. No main merge, remote push, cleanup or paid/live implementation calls are authorized by this planning mandate.
+
+## Round-three backlog snapshot
+
+The original backlog is documentation/20261115_round_3_enhancement_backlog.md in the canonical project. Its recorded future-scope notes do not exclude these items from current planning; all require explicit approved assignments before implementation.
+
+# Round-three enhancement backlog
+
+Items recorded during round two for future planning. This backlog does not amend round-two scope or authorize implementation or live dispatch.
+
+## Round-three enhancement checklist
+
+- [ ] Extend delivery through post-acceptance integration verification, archival and explicit cleanup. Treat the current done action as delivery acceptance, allowing further operator testing; distinguish it from final requirement closure. The operator integrates into the intended project branch and then informs orch. Before deleting any owned worktree or temporary integration/feature branch, orch must verify that the accepted delivery is present in the explicitly identified target branch (main for orch), not merely trust the operator notification, run status or branch name. Define evidence for ordinary merge/fast-forward and for squash/cherry-pick integration; when equivalence cannot be established deterministically, refuse cleanup and request explicit resolution without treating an assertion as proof. Bind verification to the accepted candidate and target commit; detect changes since acceptance, incomplete integration and dirty/unfinished work. Preserve all work on failure. Archive plans, handovers, verdicts, investigation reports, journal/state and integration/verification evidence outside the target project's source tree, with an inventory and integrity verification, before removing owned resources. Commit delivered code, tests and product documentation together; exclude orchestration-only plans, instructions, handovers and back-and-forth from project integration. Make archive and cleanup resumable and idempotent, with explicit operator authority and exact resource ownership; never remove unrelated resources or reset historical counters. Mark the requirement finally finished only after verified integration and successful archival/cleanup, reporting retained resources and failures honestly. Do not automatically merge, push, deploy or infer remote publication from a local main check. Verify missing/partial integration, ordinary and rewritten integration histories, changed target/candidate, dirty resources, archive failure and crash/replay. This is future lifecycle scope; it does not authorize cleanup or alter the accepted round-two run.
+
+- [ ] Add a deterministic accounting audit before advancing to human acceptance testing. Reconcile persisted issue/assignment repair counts, failed-repair counts, review rounds, reassignments and worker attempts against attempt-correlated journal events and actual recorded outcomes. Validate lineage, completed-work retention and dispatch eligibility against approved scope, including reopen and approval-only revalidation. Detect duplicate charges, unsupported increments, missing or conflicting evidence, and charges incorrectly attached to previously finished issues. Preserve historical counters; never silently repair state or reset allowances. Run the audit after checks/reviews and before the human-test transition, with revision/evidence binding so subsequent changes invalidate the audit. Persist a Markdown audit report with expected versus recorded counts, evidence references, discrepancies and an explicit clean/discrepant/inconclusive result. Deterministic checks decide whether investigation is needed; an optional bounded investigator receives only the relevant evidence and returns an investigation report, without editing implementation, plans, counters, state or journal, dispatching workers, or granting approval. Invoke it through normal tracked agent dispatch under existing configured limits, with durable identity and resumable completion; avoid duplicate investigation after interruption. After investigation, present the audit and investigation findings at the human-test gate, explicitly marking unresolved integrity concerns as requiring an operator decision rather than implying a clean delivery. The investigator cannot waive failed mandatory checks, exhausted allowances or existing escalation guards; those retain their normal blocking behavior. Verify clean and discrepant histories, repeated approval, reopen of unrelated work, duplicate events, missing evidence, concurrent review completion, and crash/replay. Motivating case: W03 was redispatched after reopen despite retained completion, then a handover/diff mismatch increased the failed-repair count on an already finished issue. This is future scope, not authorization to modify the active round-two run.
+
+- [ ] Begin every planner engagement with an explicit requirement-gap assessment. Read the canonical requirement and retained discussion before proposing a delivery plan; identify missing, ambiguous or conflicting outcomes, scope boundaries, acceptance criteria, constraints and dependencies. Ask the operator focused clarification questions for identified gaps and record answers, assumptions and unresolved blockers in discussion.md. On resumed sessions, reassess against retained decisions without repeating resolved questions. If no gaps are identified, explicitly state that no requirement gaps were found in the reviewed material and record that assessment; do not silently skip it or claim completeness beyond available evidence. Keep planning unready while blocking gaps remain, and preserve the separate human execution-approval gate. Verify both gap-present and no-gap paths, including resumed planning.
+
+- [ ] Capture and display planner session reference timestamps without an elapsed counter. Persist attempt-specific session start and completion timestamps in UTC, and display them in the system-local timezone with numeric offset in status/watch and the summary after next where planner details appear. Label session timestamps explicitly rather than implying ongoing LLM activity. Preserve timestamps across resumed planning attempts; use existing attempt-correlated journal evidence where available, and show unavailable for legacy gaps instead of inventing values. Verify normal exit, interrupted sessions, repeated planning attempts and read-only presentation. Planner rows do not need an elapsed duration or running timer. Coordinate with the current round-two timestamp work without expanding its approved scope.
+
+- [ ] Fix stale reviewer activity/status after completion. In run orch-round-2-2286d3e6, status showed review-code as running and the watch counter continued despite a completed pass verdict, process exit code 0, accepted code/docs review results, and transition to MERGE. No reviewer process remained active. Journal events 667–674 recorded agent completion, review acceptance, dual-role pass and transition; the cause of the stale worker status remains unconfirmed. Reconcile reviewer status and activity with durable attempt-correlated completion evidence so status/watch show completion and stop active counters. Verify both reviewer completion orders, concurrent result persistence, step-mode stage transitions, and interruption/replay without redispatching completed reviews or overwriting newer attempts. Preserve review results, issue lifecycle, historical counters and audit evidence; distinguish completed agent activity from pending verdict application or stage advancement.
+
+- [ ] Define a canonical planner plan output template and explicit validation contract. Currently src/orch/templates/planner.md supplies instructions, not a plan.md output template or schema; validate_plan additionally requires the literal heading prefix “## Interfaces”, which the planner instructions do not specify. Provide documented required sections and any machine-readable fields, align generated output with readiness validation, and expose full plan-package validation before planner exit with actionable file-specific errors. Verify that the supplied template passes the same readiness checks used at planner exit and approval, and that missing sections produce clear diagnostics. Preserve code-free acceptance context for documentation review when technical content is omitted. Motivating incident: round-two individual contracts validated, but planner exit rejected the heading “## Exact interfaces and ownership”. This backlog entry does not amend round-two scope or authorize implementation.
+
+
+## UI requirement snapshot
+
+Source: feat_requirement/20261115_ui_requirement.md in the canonical project. Preserve the operator intent; clarify ambiguities through discussion.
+
+This is a requirement for establishing a Web UI to interact with Orch, and manipulate its workflow.
+It is expected to do interactive elements through the UI, although the command line interface is still preferred.
+
+Web UI layout
+- Application header: always at the top of the page and visible to user, with a Setting button on the right.
+- Project Panel: a left panel(width adjustable, collapsable) listing: all project: New Development button, In Progress Development list, and Finished Development list
+- the remaining area is main body
+
+- Main Body
+  - New Development: Allow file picker for project root, and requirement Markdown.
+    - Once user selects both, offer a button: "Start planning Q&A", establish a new tab item under "In Progress Development", and 
+    - lead the user to the page should start the planning session(chatbox interface). 
+    - The planner's output should be streamed live into the web page, and user is able to provide response in the webpage as well. Also offer an "Approve" button, which will send approve message to planner, then the button turns "Exit Interaction", which will gracefully exit the planner.
+    - For a planner node, after it is finished, provide a button to "Show approved plan", which will open the parse Markdown view, as well as a simple editor, which can modify and save the file.
+  - In Progress Development: Allow user to interact and monitor the workflow
+    - Layout within the main body
+      - Left panel: to display the timeline for different orch stages, show nodes like "Plan", "Approved", "Prepare", "Review", "Finished", however, these are hypothesis node by default, if back and forth happens, the timeline should reflect actual stages happened, and being happened.  For each stage, should capture the beginning timestamp and finished timestamp(display in browser timezone).
+      - Button panel: to display output from orch status, add a button to start/stop auto refresh, default refresh every second.
+      - Remaining area is for interaction
+        - By default: it shows the current active node, or the latest finished node. Offer's button "Next", which issue next command to Orch.
+        - user can also click previous node to see the final returns of that stage, as well as stage begin and end time.
+        - For finished node: assign a green light on the timeline, for ongoing node, assign an orange light, for node's pending human review, assign a red light. For nodes require human review, also bring up a chatbox for user to interactive within the planner/reviewer, with similar Approve/Exit Interaction to finish the node.
+        - For the human review, also the user to supplement further requirement base on review, those requirement/commentary should be routed back to planner for another round of workflow.
+    - Once a development reached the done stage, offer an archive step, to pack and compress files generated from the development. 
+  - Setting:
+    - allow user to see current model setup for different agents
+
+## Operation of this delivery run
+
+Per the operator's Q032 execution-mode change, conduct round three through the CLI in supervised automatic mode (run_mode: auto), superseding the earlier manual-only requirement. These answers authorize finalizing the plan, not execution. Human execution approval remains explicit through orch approve; starting the automatic run remains an explicit operator action. Automatic operation must stop for changed approval inputs, human acceptance, pause/abort, escalation and budget exhaustion, and must not perform operator target integration or cleanup. Verify current-runner behavior with isolated stub tests rather than assuming round-three fixes already exist. The unfinished Web UI is a deliverable and later acceptance-test surface, not a prerequisite for operating this run.
+
+## Planner Q&A record and UI answer editing
+
+The planner must maintain a dedicated Q&A Markdown document in the canonical external planning location throughout each planning session. Record each question and its associated raw user response faithfully, preserving wording and multiline content rather than replacing it with a planner summary. Keep planner interpretations, derived decisions and assumptions clearly separate from the raw response. Retain question identity, ordering and session context so later sessions can continue from files alone. Discussion records should refer to the Q&A evidence when recording decisions.
+
+When the planner asks a question in the Web UI, the user must be able either to answer through the chatbox or to edit the Q&A Markdown in the interaction area. Both input methods must feed the same canonical Q&A record and make the submitted response available to the planner. Clearly distinguish draft edits, saved records and answers submitted to the planner. User edits must not silently erase earlier raw answers or produce duplicate submissions. Preserve earlier versions/corrections with provenance; distinguish verbatim user text from planner-authored text. Preserve the existing no-secrets persistence rules and resolve any redaction exception explicitly rather than claiming redacted text is a verbatim original.
+
+Before planning readiness, discuss and document the Q&A filename/format, save versus submit behavior, how edited answers are communicated to an active or resumed planner, concurrent chat/editor updates, correction history, interruption recovery and effects on already-recorded decisions or execution approval. The UI must not infer execution approval merely from saving or submitting an answer. Define deterministic acceptance checks for both answer paths, raw-response fidelity, corrections, duplicate/conflicting updates and resume. This round is operated through the CLI in supervised auto mode per Q032; preserve an appropriate CLI planning record path as well as the delivered UI behavior. Incorporate this requirement before finishing the current round-three planning session; no implementation dispatch is authorized here.
+
+
+## Q032 confirmed planning amendments
+
+The operator confirmed the four-worker scope/order and requires explicit acceptance
+mapping for every UI behavior and Q&A decision. Final impact review is evidence-only
+with no automatic repair; a changed target invalidates its bound decision and
+requires a fresh assessment. Performing deterministic integration verification is
+mandatory before cleanup; it cannot be skipped. Q031's explicit final accept-as-is
+can override a recorded failed proof, without mislabelling it as successful proof.
+Archive integrity, ownership, dirty/unfinished-work protections and exact explicit
+cleanup authority remain mandatory even with that override.
+
+Findings and contextual user decisions stay in the external run/archive by default;
+export into project delivery only when explicitly designated as product documentation.
+Requirement-named Q&A and testing feedback were explicitly designated earlier and
+remain product deliverables. No automatic writes or commits to main. Saved busy-
+planner input is retained and visibly distinguished as saved/submitted/consumed;
+explicit reread/resume is supported without promising simultaneous turns.
+
+The raw Q032 answers remain verbatim in qa.md. These amendments finalize planning
+for review only and do not authorize implementation, live calls or run advancement.

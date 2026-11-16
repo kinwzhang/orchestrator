@@ -1,0 +1,422 @@
+"""Generate the version-1 gateway golden cases from the shared contracts.
+
+This script is repository tooling, not runtime code. It is deterministic: the
+same contracts produce byte-identical JSON, so a reviewer can diff contract drift.
+Run with ``uv run python tests/contracts/fixtures/gateway_v1/generate_cases.py``.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+from pathlib import Path
+
+from orch.contracts import GatewayEvent, GatewayRequest, GatewayResponse
+
+HERE = Path(__file__).resolve().parent
+RUN_ID = "run-1"
+REVISION = f"run:{RUN_ID}:7"
+REGISTRY = "registry:3"
+CONFIG = "config:" + "c" * 64
+SHA = "a" * 64
+COMMIT = "b" * 40
+TARGET = "c" * 40
+
+
+def uid(name: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"orch-gateway-v1:{name}"))
+
+
+def ref(name: str = "doc.md") -> dict:
+    return {"path": f"/tmp/orch-gateway/{name}", "sha256": SHA}
+
+
+def run() -> dict:
+    return {
+        "id": RUN_ID, "slug": "demo", "project_root": "/tmp/project",
+        "requirement_path": "/tmp/project/feat_requirement/demo.md",
+        "original_target_ref": "main", "baseline_commit": COMMIT,
+        "phase": "RUNNING", "stage": "PREPARE", "revision": REVISION,
+        "planning_ready": True, "execution_approved": True,
+        "delivery_accepted": False, "finally_finished": False,
+        "blocked_reason": None,
+    }
+
+
+def node() -> dict:
+    return {"id": "node-1", "parent_id": None, "visit_id": "v1", "attempt_id": "a1",
+            "stage": "PLAN", "kind": "stage", "state": "complete",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "completed_at": "2026-11-16T00:01:00+00:00", "output_refs": []}
+
+
+def status() -> dict:
+    return {
+        "run": run(), "actions": [{"id": "next", "enabled": True, "reason": None}],
+        "nodes": [node()], "current_node_id": "node-1",
+        "issues_summary": {"open": 0, "blocked": 0, "integrity": None},
+        "planner_sessions": [{"attempt_id": "a1",
+                              "started_at": "2026-11-16T00:00:00+00:00",
+                              "completed_at": "2026-11-16T00:01:00+00:00"}],
+        "agent_activity": [{"logical_id": "planner", "attempt_id": "a1",
+                            "status": "done",
+                            "started_at": "2026-11-16T00:00:00+00:00",
+                            "completed_at": "2026-11-16T00:01:00+00:00"}],
+        "watch_text": "PREPARE",
+    }
+
+
+def receipt(name: str = "receipt") -> dict:
+    return {"id": uid(name), "state": "complete", "original_response": {"ok": True}}
+
+
+def answer() -> dict:
+    return {
+        "question_id": "Q004", "answer_version": 2, "document": ref("qa.md"),
+        "raw_response": "line one\n\nline two with ``` fence\n",
+        "redacted": False, "saved_revision": REVISION,
+        "delivery": {"id": uid("delivery"), "state": "saved", "conversation_id": None},
+    }
+
+
+def conversation() -> dict:
+    return {"id": "conv-1", "attempt_id": "a1", "adapter": "opencode",
+            "adapter_session_id": "session-1", "state": "ready", "resumed": True}
+
+
+def settings() -> dict:
+    return {
+        "scope": "feature", "target_project": None,
+        "config_revision": CONFIG,
+        "roles": [{"role": "planner", "adapter": "codex", "model": "provider/model",
+                   "reasoning": "high", "model_source": "global",
+                   "reasoning_source": "global"}],
+        "archive_destination": "/tmp/archives",
+        "approval_required": False,
+    }
+
+
+def verification() -> dict:
+    return {"id": "ver-1", "acceptance_id": "acc-1", "candidate_commit": COMMIT,
+            "target_ref": "main", "target_commit": TARGET, "proof": "ancestry",
+            "reasons": [], "evidence": ref("integration.md")}
+
+
+def make_request(name: str, operation: str, params: dict, *,
+                 run_id: str | None = RUN_ID,
+                 revision: str | None = None) -> dict:
+    request = {
+        "version": 1, "request_id": uid(name), "operation": operation,
+        "run_id": run_id, "expected_revision": revision, "params": params,
+    }
+    GatewayRequest.model_validate(request)
+    return request
+
+
+def make_response(operation: str, request: dict, result: dict | None, *,
+                  error: dict | None = None, run_id: str | None = None,
+                  revision: str | None = None, replayed: bool = False) -> dict:
+    response = {
+        "version": 1, "request_id": request["request_id"], "operation": operation,
+        "run_id": request["run_id"] if run_id is None else run_id,
+        "revision": revision, "replayed": replayed, "result": result, "error": error,
+    }
+    model = GatewayResponse.model_validate(response)
+    model.validate_result()
+    return response
+
+
+def error(category: str, code: str, message: str, retryable: bool = False) -> dict:
+    return {"category": category, "code": code, "message": message,
+            "retryable": retryable, "details": {}}
+
+
+def case(name: str, operation: str, params: dict, result: dict, *,
+         run_id: str | None = RUN_ID, revision: str | None = None) -> dict:
+    request = make_request(name, operation, params, run_id=run_id, revision=revision)
+    response = make_response(operation, request, result, revision=revision)
+    return {"request": request, "response": response, "exit_status": 0}
+
+
+CASES: dict[str, dict] = {}
+
+
+def add(case_id: str, value: dict) -> None:
+    CASES[case_id] = value
+
+
+add("operation_receipt_success", case(
+    "operation_receipt", "operation.receipt",
+    {"id": uid("lookup")}, {"receipt": receipt()}, run_id=None))
+add("development_list_success", case(
+    "development_list", "development.list", {},
+    {"developments": [run()]}, run_id=None))
+add("development_create_success", case(
+    "development_create", "development.create",
+    {"slug": "demo", "project_root": "/tmp/project",
+     "requirement_path": "/tmp/project/feat_requirement/demo.md", "target_ref": None},
+    {"run": run()}, run_id=None, revision=REGISTRY))
+add("status_get_success", case(
+    "status_get", "status.get", {}, status()))
+add("workflow_action_success", case(
+    "workflow_action", "workflow.action", {"action": "next", "notes_document": None},
+    {"status": status(), "receipt": receipt()}, revision=REVISION))
+add("conversation_start_success", case(
+    "conversation_start", "conversation.start",
+    {"purpose": "planning", "adapter": "opencode", "resume_id": None},
+    {"conversation": conversation()}, revision=REVISION))
+add("conversation_attach_success", case(
+    "conversation_attach", "conversation.attach", {"conversation_id": "conv-1"},
+    {"conversation": conversation()}))
+add("conversation_history_success", case(
+    "conversation_history", "conversation.history", {"conversation_id": "conv-1"},
+    {"conversation": conversation(),
+     "exchanges": [{"user_message_id": "m1", "user_text": "hello",
+                    "assistant_text": "hi", "complete": True}],
+     "transient_history_available": False}))
+add("conversation_finish_planning_success", case(
+    "conversation_finish", "conversation.finish_planning", {"conversation_id": "conv-1"},
+    {"conversation": conversation(), "planning_ready": True,
+     "execution_approved": False}, revision=REVISION))
+add("conversation_exit_success", case(
+    "conversation_exit", "conversation.exit", {"conversation_id": "conv-1"},
+    {"conversation": conversation(), "receipt": receipt()}, revision=REVISION))
+add("chat_send_success", case(
+    "chat_send", "chat.send",
+    {"conversation_id": "conv-1", "purpose": "answer", "question_id": "Q004",
+     "text": "answer text", "prior_answer_version": 1},
+    {"answer": answer()}, revision=REVISION))
+add("answers_save_success", case(
+    "answers_save", "answers.save",
+    {"question_id": "Q004", "raw_response": "answer text",
+     "prior_answer_version": 1, "expected_document_sha256": SHA},
+    {"answer": answer()}, revision=REVISION))
+add("answers_notify_success", case(
+    "answers_notify", "answers.notify",
+    {"question_id": "Q004", "answer_version": 2, "conversation_id": None},
+    {"answer": answer(), "conversation": None}, revision=REVISION))
+add("models_catalog_success", case(
+    "models_catalog", "models.catalog", {"adapter": "opencode"},
+    {"adapter": "opencode", "available": True,
+     "models": [{"id": "provider/model", "display_name": "Model",
+                 "provider": "provider", "reasoning_choices": ["low", "high"],
+                 "source": "adapter"}]}, run_id=None))
+add("settings_get_success", case(
+    "settings_get", "settings.get",
+    {"scope": "feature", "target_project": None}, settings()))
+add("settings_models_set_success", case(
+    "settings_models_set", "settings.models.set",
+    {"scope": "feature", "target_project": None, "role": "planner",
+     "adapter": "codex", "model": "provider/model", "reasoning": "high"},
+    settings(), revision=CONFIG))
+add("settings_archive_set_success", case(
+    "settings_archive_set", "settings.archive.set",
+    {"scope": "feature", "target_project": None,
+     "archive_destination": "/tmp/archives"}, settings(), revision=CONFIG))
+add("files_pick_success", case(
+    "files_pick", "files.pick",
+    {"kind": "requirement_markdown", "initial_path": "/tmp/project"}, 
+    {"cancelled": False, "path": "/tmp/project/req.md"}, run_id=None))
+add("files_pick_cancelled", case(
+    "files_pick_cancel", "files.pick",
+    {"kind": "archive_directory", "initial_path": None},
+    {"cancelled": True, "path": None}, run_id=None))
+add("files_read_success", case(
+    "files_read", "files.read",
+    {"kind": "qa", "path": "/tmp/project/qa.md"},
+    {"document": ref("qa.md"), "text": "# Q&A\n", "editable": True}))
+add("files_save_success", case(
+    "files_save", "files.save",
+    {"kind": "qa", "path": "/tmp/project/qa.md", "text": "# Q&A\n",
+     "expected_document_sha256": SHA},
+    {"document": ref("qa.md"), "planning_ready": False,
+     "approval_required": True, "answer_updates": [answer()]}, revision=REVISION))
+add("audit_get_success", case(
+    "audit_get", "audit.get", {},
+    {"audit_id": "audit-1", "result": "clean", "report": ref("audit.md"),
+     "investigation": None, "decision": None}))
+add("audit_decide_success", case(
+    "audit_decide", "audit.decide",
+    {"audit_id": "audit-1", "action": "accept_integrity_risk",
+     "reason": "reviewed", "operator": "operator"},
+    {"decision": ref("decision.md"), "status": status()}, revision=REVISION))
+add("integration_verify_success", case(
+    "integration_verify", "integration.verify",
+    {"acceptance_id": "acc-1", "target_ref": "main"}, verification(),
+    revision=REVISION))
+add("integration_review_success", case(
+    "integration_review", "integration.review", {"verification_id": "ver-1"},
+    {"review": {"id": "rev-1", "verification_id": "ver-1", "state": "complete",
+                "report": ref("review.md"), "achieved": ["AC01"], "missing": [],
+                "deviations": []}, "receipt": receipt()}, revision=REVISION))
+add("integration_decide_success", case(
+    "integration_decide", "integration.decide",
+    {"verification_id": "ver-1", "review_id": "rev-1", "action": "accept_as_is",
+     "overrides_integration_proof": True, "reason": "accepted", "operator": "operator"},
+    {"decision": ref("final.md"), "target_commit": TARGET, "status": status()},
+    revision=REVISION))
+add("archive_create_success", case(
+    "archive_create", "archive.create",
+    {"acceptance_id": "acc-1", "final_decision_id": "final-1",
+     "destination": "/tmp/archives"}, 
+    {"id": "arc-1", "state": "verified", "path": "/tmp/archives/run-1",
+     "inventory": ref("inventory.json"), "receipt": ref("receipt.json"),
+     "retained_resources": []}, revision=REVISION))
+add("cleanup_preview_success", case(
+    "cleanup_preview", "cleanup.preview",
+    {"verification_id": "ver-1", "final_decision_id": "final-1", "archive_id": "arc-1"},
+    {"token": "preview-token", "verification_id": "ver-1",
+     "final_decision_id": "final-1", "archive_id": "arc-1",
+     "resources": [{"id": "wt-1", "kind": "worktree", "path": "/tmp/wt",
+                    "ref": None, "head": COMMIT}],
+     "blocked_reasons": [], "expires_on_change": True}))
+add("cleanup_confirm_success", case(
+    "cleanup_confirm", "cleanup.confirm",
+    {"preview_token": "preview-token", "operator": "operator", "reason": "done"},
+    {"status": status(), "removed_resources": ["wt-1"], "retained_resources": [],
+     "receipt": ref("cleanup.md")}, revision=REVISION))
+
+# Required error paths. Each request is otherwise valid.
+ERROR_SPECS = [
+    ("invalid_request", "validation", "invalid_request", False),
+    ("unsupported_version", "validation", "unsupported_version", False),
+    ("stale_revision", "conflict", "stale_revision", True),
+    ("stale_document", "conflict", "stale_document", True),
+    ("idempotency_conflict", "conflict", "idempotency_conflict", False),
+    ("approval_required", "approval_required", "approval_required", True),
+    ("capability_unavailable", "infrastructure", "capability_unavailable", True),
+    ("input_busy", "conflict", "input_busy", True),
+    ("preflight_required", "approval_required", "preflight_required", True),
+    ("cursor_gap", "conflict", "cursor_gap", True),
+    ("operation_interrupted", "interrupted", "operation_interrupted", True),
+]
+for index, (name, category, code, retryable) in enumerate(ERROR_SPECS):
+    request = make_request(f"error_{name}", "status.get", {})
+    response = make_response(
+        "status.get", request, None,
+        error=error(category, code, f"{code} message", retryable))
+    add(f"error_{name}", {"request": request, "response": response,
+                          "exit_status": {"validation": 2, "conflict": 3,
+                                          "approval_required": 4, "infrastructure": 5,
+                                          "check": 6, "interrupted": 7}[category]})
+
+# Replay and conflict share one request identity to prove idempotency ordering.
+replay_request = make_request("replay", "answers.save",
+                              {"question_id": "Q004", "raw_response": "answer text",
+                               "prior_answer_version": 1,
+                               "expected_document_sha256": SHA}, revision=REVISION)
+add("answers_save_replay", {
+    "request": replay_request,
+    "response": make_response("answers.save", replay_request, {"answer": answer()},
+                              revision=REVISION, replayed=True),
+    "exit_status": 0,
+})
+conflict_request = dict(replay_request)
+conflict_request["params"] = dict(replay_request["params"], raw_response="different")
+add("answers_save_idempotency_conflict", {
+    "request": conflict_request,
+    "response": make_response(
+        "answers.save", conflict_request, None,
+        error=error("conflict", "idempotency_conflict",
+                    "request identity already used for different content")),
+    "exit_status": 3,
+})
+
+
+def stream(request: dict, frames: list[dict]) -> dict:
+    for frame in frames:
+        GatewayEvent.model_validate(frame)
+    return {"request": request, "frames": frames, "exit_status": 0}
+
+
+def frame(name: str, kind: str, request: dict, payload: dict, *,
+          cursor: str | None = None, revision: str | None = None) -> dict:
+    return {"version": 1, "request_id": request["request_id"],
+            "stream_id": uid(name), "kind": kind, "cursor": cursor,
+            "revision": revision, "at": "2026-11-16T00:00:00+00:00",
+            "payload": payload}
+
+
+STREAMS: dict[str, dict] = {}
+
+
+def add_stream(case_id: str, source: str, frames_builder) -> None:
+    request = make_request(f"stream_{case_id}", "events.subscribe",
+                           {"source": source,
+                            "conversation_id": ("conv-1" if source == "conversation" else None),
+                            "after": None}, revision=None)
+    STREAMS[case_id] = stream(request, frames_builder(request))
+
+
+def journal_frames(request: dict) -> list[dict]:
+    return [
+        frame("j_open", "open", request, {"source": "journal"}),
+        frame("j_event_1", "event", request,
+              {"type": "stage_started", "attempt_id": "a1",
+               "data": {"node": node()}},
+              cursor="journal:1", revision=REVISION),
+        frame("j_event_2", "event", request,
+              {"type": "answer_saved", "attempt_id": None,
+               "data": {"question_id": "Q004", "answer_version": 2,
+                        "delivery_id": uid("delivery")}},
+              cursor="journal:2", revision=REVISION),
+        frame("j_heartbeat", "heartbeat", request, {}),
+        frame("j_end", "end", request, {"reason": "completed"}),
+    ]
+
+
+def conversation_frames(request: dict) -> list[dict]:
+    return [
+        frame("c_open", "open", request, {"source": "conversation"}),
+        frame("c_event_1", "event", request,
+              {"type": "assistant_text", "attempt_id": "a1",
+               "data": {"message_id": "m1", "text": "hello", "final": True}},
+              cursor="conversation:conv-1:1:1", revision=REVISION),
+        frame("c_event_2", "event", request,
+              {"type": "activity", "attempt_id": "a1",
+               "data": {"summary": "tool completed"}},
+              cursor="conversation:conv-1:1:2", revision=REVISION),
+        frame("c_end", "end", request, {"reason": "subscription_closed"}),
+    ]
+
+
+def gap_frames(request: dict) -> list[dict]:
+    return [
+        frame("g_open", "open", request, {"source": "conversation"}),
+        frame("g_gap", "gap", request,
+              {"code": "cursor_gap", "reason": "expired cursor", "history_available": True}),
+        frame("g_event", "event", request,
+              {"type": "assistant_text", "attempt_id": "a1",
+               "data": {"message_id": "m1", "text": "retained reply", "final": True}},
+              cursor="conversation:conv-1:2:1", revision=REVISION),
+        frame("g_end", "end", request, {"reason": "completed"}),
+    ]
+
+
+def error_frames(request: dict) -> list[dict]:
+    return [
+        frame("e_open", "open", request, {"source": "journal"}),
+        frame("e_error", "error", request,
+              error("interrupted", "operation_interrupted", "stream interrupted", True)),
+        frame("e_end", "end", request, {"reason": "subscription_closed"}),
+    ]
+
+
+add_stream("journal_open_event_heartbeat_end", "journal", journal_frames)
+add_stream("conversation_open_replay_end", "conversation", conversation_frames)
+add_stream("conversation_gap_then_replay", "conversation", gap_frames)
+add_stream("journal_error_then_end", "journal", error_frames)
+
+
+def write(name: str, value: object) -> None:
+    (HERE / name).write_text(
+        json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
+        encoding="utf-8")
+
+
+if __name__ == "__main__":
+    write("cases.json", CASES)
+    write("streams.json", STREAMS)
+    write("request.schema.json", GatewayRequest.model_json_schema())
+    write("response.schema.json", GatewayResponse.model_json_schema())
+    write("event.schema.json", GatewayEvent.model_json_schema())
+    print(f"wrote {len(CASES)} cases and {len(STREAMS)} streams")

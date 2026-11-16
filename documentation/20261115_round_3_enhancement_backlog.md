@@ -1,0 +1,50 @@
+# Round-three enhancement backlog
+
+Items recorded during round two for future planning. This backlog does not amend round-two scope or authorize implementation or live dispatch.
+
+## Round-three enhancement checklist
+
+- [ ] Extend delivery through post-acceptance integration verification, archival and explicit cleanup. Treat the current done action as delivery acceptance, allowing further operator testing; distinguish it from final requirement closure. The operator integrates into the intended project branch and then informs orch. Before deleting any owned worktree or temporary integration/feature branch, orch must verify that the accepted delivery is present in the explicitly identified target branch (main for orch), not merely trust the operator notification, run status or branch name. Define evidence for ordinary merge/fast-forward and for squash/cherry-pick integration; when equivalence cannot be established deterministically, refuse cleanup and request explicit resolution without treating an assertion as proof. Bind verification to the accepted candidate and target commit; detect changes since acceptance, incomplete integration and dirty/unfinished work. Preserve all work on failure. Archive plans, handovers, verdicts, investigation reports, journal/state and integration/verification evidence outside the target project's source tree, with an inventory and integrity verification, before removing owned resources. Commit delivered code, tests and product documentation together; exclude orchestration-only plans, instructions, handovers and back-and-forth from project integration. Make archive and cleanup resumable and idempotent, with explicit operator authority and exact resource ownership; never remove unrelated resources or reset historical counters. Mark the requirement finally finished only after verified integration and successful archival/cleanup, reporting retained resources and failures honestly. Do not automatically merge, push, deploy or infer remote publication from a local main check. Verify missing/partial integration, ordinary and rewritten integration histories, changed target/candidate, dirty resources, archive failure and crash/replay. This is future lifecycle scope; it does not authorize cleanup or alter the accepted round-two run.
+
+- [ ] Add a deterministic accounting audit before advancing to human acceptance testing. Reconcile persisted issue/assignment repair counts, failed-repair counts, review rounds, reassignments and worker attempts against attempt-correlated journal events and actual recorded outcomes. Validate lineage, completed-work retention and dispatch eligibility against approved scope, including reopen and approval-only revalidation. Detect duplicate charges, unsupported increments, missing or conflicting evidence, and charges incorrectly attached to previously finished issues. Preserve historical counters; never silently repair state or reset allowances. Run the audit after checks/reviews and before the human-test transition, with revision/evidence binding so subsequent changes invalidate the audit. Persist a Markdown audit report with expected versus recorded counts, evidence references, discrepancies and an explicit clean/discrepant/inconclusive result. Deterministic checks decide whether investigation is needed; an optional bounded investigator receives only the relevant evidence and returns an investigation report, without editing implementation, plans, counters, state or journal, dispatching workers, or granting approval. Invoke it through normal tracked agent dispatch under existing configured limits, with durable identity and resumable completion; avoid duplicate investigation after interruption. After investigation, present the audit and investigation findings at the human-test gate, explicitly marking unresolved integrity concerns as requiring an operator decision rather than implying a clean delivery. The investigator cannot waive failed mandatory checks, exhausted allowances or existing escalation guards; those retain their normal blocking behavior. Verify clean and discrepant histories, repeated approval, reopen of unrelated work, duplicate events, missing evidence, concurrent review completion, and crash/replay. Motivating case: W03 was redispatched after reopen despite retained completion, then a handover/diff mismatch increased the failed-repair count on an already finished issue. This is future scope, not authorization to modify the active round-two run.
+
+- [ ] Begin every planner engagement with an explicit requirement-gap assessment. Read the canonical requirement and retained discussion before proposing a delivery plan; identify missing, ambiguous or conflicting outcomes, scope boundaries, acceptance criteria, constraints and dependencies. Ask the operator focused clarification questions for identified gaps and record answers, assumptions and unresolved blockers in discussion.md. On resumed sessions, reassess against retained decisions without repeating resolved questions. If no gaps are identified, explicitly state that no requirement gaps were found in the reviewed material and record that assessment; do not silently skip it or claim completeness beyond available evidence. Keep planning unready while blocking gaps remain, and preserve the separate human execution-approval gate. Verify both gap-present and no-gap paths, including resumed planning.
+
+- [ ] Capture and display planner session reference timestamps without an elapsed counter. Persist attempt-specific session start and completion timestamps in UTC, and display them in the system-local timezone with numeric offset in status/watch and the summary after next where planner details appear. Label session timestamps explicitly rather than implying ongoing LLM activity. Preserve timestamps across resumed planning attempts; use existing attempt-correlated journal evidence where available, and show unavailable for legacy gaps instead of inventing values. Verify normal exit, interrupted sessions, repeated planning attempts and read-only presentation. Planner rows do not need an elapsed duration or running timer. Coordinate with the current round-two timestamp work without expanding its approved scope.
+
+- [ ] Fix stale reviewer activity/status after completion. In run orch-round-2-2286d3e6, status showed review-code as running and the watch counter continued despite a completed pass verdict, process exit code 0, accepted code/docs review results, and transition to MERGE. No reviewer process remained active. Journal events 667–674 recorded agent completion, review acceptance, dual-role pass and transition; the cause of the stale worker status remains unconfirmed. Reconcile reviewer status and activity with durable attempt-correlated completion evidence so status/watch show completion and stop active counters. Verify both reviewer completion orders, concurrent result persistence, step-mode stage transitions, and interruption/replay without redispatching completed reviews or overwriting newer attempts. Preserve review results, issue lifecycle, historical counters and audit evidence; distinguish completed agent activity from pending verdict application or stage advancement.
+
+- [ ] Define a canonical planner plan output template and explicit validation contract. Currently src/orch/templates/planner.md supplies instructions, not a plan.md output template or schema; validate_plan additionally requires the literal heading prefix “## Interfaces”, which the planner instructions do not specify. Provide documented required sections and any machine-readable fields, align generated output with readiness validation, and expose full plan-package validation before planner exit with actionable file-specific errors. Verify that the supplied template passes the same readiness checks used at planner exit and approval, and that missing sections produce clear diagnostics. Preserve code-free acceptance context for documentation review when technical content is omitted. Motivating incident: round-two individual contracts validated, but planner exit rejected the heading “## Exact interfaces and ownership”. This backlog entry does not amend round-two scope or authorize implementation.
+
+## Implementation progress (20261116)
+
+The round-three planning package was approved for implementation as four disjoint
+workstreams. Only the first workstream's verified contract, record and packaging
+foundations are recorded here; this note does not claim that the checklist items
+above are fully delivered across every workstream, and it is not a claim of manual
+acceptance.
+
+Verified foundations from the first workstream:
+
+- The canonical plan output template and complete package validation share one
+  required-section check, with file-specific diagnostics and a draft mode that never
+  grants readiness.
+- Planning answers have strict versioned records, exact multiline preservation,
+  save/notify/consume state separation, revision-checked corrections, idempotent
+  delivery identities and explicit credential redaction labels.
+- Retained worker completion and retained documentation are bound to reviewed
+  provenance and immutable content rather than declared as fresh edits.
+- Accounting, attempt-time, acceptance, verification, archive and cleanup records
+  exist as strict storage contracts; the reducer and command integration remain
+  separate work.
+- The versioned gateway request, response and event language and its golden fixtures
+  and fake command exist for browser and workflow consumers; the real interface and
+  end-to-end integration remain separate work.
+- The fixed packaging policy promotes the already-locked Markdown parser and includes
+  future interface assets without introducing a browser framework or new runtime
+  dependency.
+
+Post-acceptance verification execution, archive execution, cleanup execution, the
+accounting audit reducer, the browser interface and the conversation broker are not
+claimed complete. No human testing feedback exists yet.
+

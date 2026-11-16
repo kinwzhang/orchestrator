@@ -7,6 +7,12 @@ same name take precedence in their own module.
 """
 from __future__ import annotations
 
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+
 import pytest
 
 from orch.contracts import (
@@ -79,5 +85,70 @@ def plan_factory(tmp_path, worker_factory):
         for spec in specs:
             atomic_write(plan / spec.instruction, f"# {spec.title}\n\nComplete the assigned task.\n")
         return plan, manifest
+
+    return make
+
+
+GATEWAY_FIXTURES = Path(__file__).resolve().parent / "contracts" / "fixtures" / "gateway_v1"
+
+
+def _frozen(value):
+    if isinstance(value, dict):
+        return MappingProxyType({key: _frozen(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return tuple(_frozen(item) for item in value)
+    return value
+
+
+def _load_gateway(name: str):
+    try:
+        data = json.loads((GATEWAY_FIXTURES / name).read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:  # pragma: no cover - fixture corruption
+        raise AssertionError(
+            f"Missing gateway golden fixtures at {GATEWAY_FIXTURES / name}") from exc
+    return _frozen(data)
+
+
+@pytest.fixture(scope="session")
+def gateway_v1_cases():
+    """Immutable mapping {case_id: {request, response, exit_status}}."""
+    return _load_gateway("cases.json")
+
+
+@pytest.fixture(scope="session")
+def gateway_v1_streams():
+    """Immutable mapping {case_id: {request, frames, exit_status}}."""
+    return _load_gateway("streams.json")
+
+
+@dataclass(frozen=True)
+class FakeCliHandle:
+    """A protocol-exact fake gateway child invocation and its durable files."""
+
+    scenario_id: str
+    argv_prefix: tuple[str, ...]
+    request_log: Path
+    state_path: Path
+
+
+@pytest.fixture
+def gateway_fake_cli(tmp_path, gateway_v1_cases, gateway_v1_streams):
+    """Build a fake CLI handle for a golden case or stream scenario ID."""
+
+    known = set(gateway_v1_cases) | set(gateway_v1_streams)
+
+    def make(scenario_id: str) -> FakeCliHandle:
+        if scenario_id not in known:
+            raise ValueError(
+                f"Unknown gateway scenario {scenario_id!r}; use a golden case or stream ID")
+        root = tmp_path / "gateway" / scenario_id
+        root.mkdir(parents=True, exist_ok=True)
+        return FakeCliHandle(
+            scenario_id=scenario_id,
+            argv_prefix=(sys.executable, str(GATEWAY_FIXTURES / "fake_cli.py"),
+                         "--data-dir", str(root), "--scenario", scenario_id),
+            request_log=root / "requests.ndjson",
+            state_path=root / "fake_state.json",
+        )
 
     return make

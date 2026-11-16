@@ -13,6 +13,7 @@ dependencies = [
     "platformdirs>=4,<5",
     "portalocker>=3,<4",
     "rich>=14,<15",
+    "markdown-it-py>=4.2,<5",
     "psutil>=7,<8",
     "tomlkit>=0.13,<0.14",
 ]
@@ -25,6 +26,14 @@ dev = ["pytest>=8", "ruff>=0.14"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/orch"]
+# Future W03 UI assets are included by policy even before that directory exists;
+# the packaging-content test proves the policy in a copied project with fixture
+# assets, and W03/W04 verify the real delivered assets in the integrated wheel.
+include = [
+    "src/orch/ui/**/*.html",
+    "src/orch/ui/**/*.css",
+    "src/orch/ui/**/*.js",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

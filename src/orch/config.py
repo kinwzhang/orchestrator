@@ -32,13 +32,18 @@ ROLE_NAMES = (
     "docs_reviewer",
     "conflict_resolver",
 )
-ORDINARY_ROLES = tuple(role for role in ROLE_NAMES if role != "replacement")
-REPLACEMENT_FIELDS = frozenset({"inherit", "reasoning"})
-ORDINARY_FIELDS = frozenset({"model", "reasoning"})
+# Explicit round-three roles accepted in configuration but kept out of the
+# existing six-role preference surface; absent they inherit code-reviewer defaults.
+ADDITIONAL_ROLE_NAMES = ("investigator", "final_impact")
+CONFIG_ROLE_NAMES = ROLE_NAMES + ADDITIONAL_ROLE_NAMES
+ORDINARY_ROLES = tuple(role for role in CONFIG_ROLE_NAMES if role != "replacement")
+REPLACEMENT_FIELDS = frozenset({"inherit", "reasoning", "adapter"})
+ORDINARY_FIELDS = frozenset({"model", "reasoning", "adapter"})
 
 
 class Config(StrictModel):
     data_dir: Path = user_state_path("orch", appauthor=False)
+    archive_destination: Path | None = None
     models: RoleModels = Field(default_factory=RoleModels)
     limits: Limits = Field(default_factory=Limits)
     viewer: bool = False
@@ -127,6 +132,12 @@ def _resolve_data_dir(layer: dict, path: Path) -> dict:
         # Relative configured paths resolve against the containing file,
         # never the caller's working directory.
         layer["data_dir"] = str((path.parent / layer["data_dir"]).resolve())
+    if "archive_destination" in layer and layer["archive_destination"] is not None:
+        value = layer["archive_destination"]
+        if not isinstance(value, str) or not value:
+            raise ContractError(
+                f"{path}: archive_destination must be a nonempty path string")
+        layer["archive_destination"] = str((path.parent / value).resolve())
     return layer
 
 
@@ -144,10 +155,10 @@ def _known_roles(models: object, path: Path) -> None:
     if not isinstance(models, dict):
         raise ContractError(f"{path}: models must be a table")
     for role in models:
-        if role not in ROLE_NAMES:
+        if role not in CONFIG_ROLE_NAMES:
             raise ContractError(
                 f"{path}: unknown model role in the models table; "
-                f"expected one of: {', '.join(ROLE_NAMES)}")
+                f"expected one of: {', '.join(CONFIG_ROLE_NAMES)}")
 
 
 def _read_layer(path: Path) -> dict:
@@ -173,7 +184,7 @@ def _validate_non_model(mapping: dict, path: Path) -> dict:
 
 
 def _ordinary_complete(value: object) -> bool:
-    if not isinstance(value, dict) or set(value) != ORDINARY_FIELDS:
+    if not isinstance(value, dict) or not {"model", "reasoning"} <= set(value) <= ORDINARY_FIELDS:
         return False
     try:
         Config.model_validate({"models": {"worker": dict(value)}})

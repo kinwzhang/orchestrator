@@ -1,0 +1,191 @@
+# Round three contracts and durable records
+
+This guide explains the planning and record-keeping behavior delivered in the first
+round-three workstream. It describes meaning, guarantees and limitations for an
+operator or reviewer who does not read source files. Detailed schemas, field lists
+and command grammars are technical interfaces and are intentionally not reproduced
+here.
+
+## Why this work exists
+
+Round two exposed three related weaknesses. Reopening an approved plan could forget
+that a completed worker had already been reviewed, so that worker was dispatched
+again. Retained documentation was tied to a fresh file change, so unchanged but
+still-relevant documentation could disappear from review. A revalidation of
+unchanged work could be charged against a historical repair allowance. Round three
+separates completion, retention, review inputs and accounting so those failures can
+be prevented or detected rather than hidden.
+
+The same workstream prepares the shared language for the later interactive browser
+experience. The browser must not invent its own workflow or its own answers to
+questions; it uses the same strict records and the same authority as the command
+line.
+
+## Canonical plan package
+
+A planning package is more than a manifest that parses. The complete package is
+validated together, and the validation used before planner exit and before approval
+is the same validation used by a draft diagnostic check.
+
+The plan document has a fixed set of required sections: the requirement-gap
+assessment, scope and decisions, repository assessment and retained work, delivery
+order and ownership, interfaces, acceptance criteria, verification and operator
+acceptance, and risks and continuation. A missing section is reported by file and
+heading. An empty section is reported the same way. The error names the file so a
+planner can correct it without guessing which artifact failed.
+
+Draft diagnostic mode still checks every package file and every required section.
+It deliberately does not declare the plan ready and it never approves execution. A
+plan package that is structurally sound but whose discussion is not ready is shown
+as unready with its blocking questions listed.
+
+The supplied plan template passes the same check. That means the instructions and
+the validator cannot drift into the round-two situation where the template looked
+acceptable but planner exit rejected a differently named heading. Reviewer and
+worker instruction files are still plain Markdown; they do not gain invented
+front-matter schemas.
+
+## Planning questions and answers
+
+The canonical question-and-answer record is human-editable Markdown. Each question
+keeps a stable identity, its order, its session context, its current version and
+its link to earlier versions. Raw operator responses are preserved exactly,
+including blank lines, indentation, trailing newlines and fenced-looking text. The
+record stores a length check so a hand edit that accidentally truncates or pads a
+raw answer is reported instead of silently accepted.
+
+Planner interpretations, assumptions and decisions are kept in separate sections.
+They are never presented as if they were the operator's words.
+
+A saved answer and an answer delivered to the planner are different states. Saving
+writes the persisted record atomically and writes a visible reread notice for the
+planner. It does not claim that a planner has read the answer, and it does not grant
+approval. A separate acknowledgement marks an answer as consumed. A failed or
+interrupted delivery remains visible as failed or saved rather than being reported
+as consumed.
+
+Corrections append a new version and retain the earlier versions. A stale editor
+cannot overwrite a newer answer; the conflict is reported with the current
+revision. Repeating the same delivery identity with identical content returns the
+original record without creating a duplicate. Reusing that identity with different
+content is refused. An interrupted save resumes from the persisted revision.
+
+Credentials that are recognized in an answer are removed before persistence, and
+the affected record is explicitly labelled as redacted with a reason. The record is
+then not described as a verbatim original. This is a warning and removal aid for
+recognizable credential shapes and configured secret values; it is not a claim that
+every possible secret in arbitrary prose will be detected.
+
+## Retained work and documentation
+
+A worker can be declared as either working or retained as complete. Retention is
+never inferred from a default or from the presence of files in a checkout. It
+requires an explicit handover reference, the reviewed commit and content bindings
+for the retained material. A retained declaration without that provenance is
+refused, and retention metadata on an ordinary working assignment is also refused.
+
+Retained documentation is validated against the immutable content that was
+reviewed. It is listed separately from newly changed files, so a worker does not
+have to create an artificial edit merely to make old documentation visible. A
+declaration that pretends a retained file is newly changed is rejected, and a
+retained file whose content no longer matches its recorded hash is rejected.
+
+The documentation reviewer receives changed documentation, validated retained
+documentation and code-free narrative context. This guide is itself an example of
+that narrative boundary.
+
+## Accounting, audit and time records
+
+The durable records distinguish attempt identity, repair ordinal, assignment,
+issue, review and investigator or impact work. A revalidation is not a repair.
+Review application is not a repair. Only an actual unsuccessful repair outcome is
+charged, and only once. Historical counters and lineage are preserved; the records
+do not invent missing historical outcomes.
+
+An accounting audit is a typed, revision-bound statement of what was expected and
+what was actually recorded, with discrepancies and references to the evidence.
+Time records keep attempt-specific UTC start and completion instants and an explicit
+outcome. An unavailable legacy timestamp stays unavailable rather than being guessed
+from a preference or a process name.
+
+These are storage and contract foundations for the later reducer work. They do not
+by themselves change an existing run's lifecycle.
+
+## Delivery, archive and cleanup records
+
+Delivery acceptance is a frozen record of the accepted candidate, the baseline, the
+original target reference and the delivered product paths with content and mode
+evidence. Runtime plan material, instructions, handovers and journals are excluded
+from that product inventory. Findings and contextual user decisions are also not
+exported automatically; they need an explicit product-documentation designation.
+
+Integration verification records the resolved target commit, the candidate binding,
+the proof kind and honest reasons. Rewritten-history equivalence and ordinary
+ancestry are evidence, not a claim that a remote was published. A failed proof stays
+recorded as failed.
+
+The final decision is a separate record with an explicit action, rationale and
+override flag. Accepting a failed proof as-is is possible only as an explicit,
+labelled decision; it never becomes a claim that the proof passed. A decision bound
+to an older target does not survive a target change.
+
+Archive receipts bind an external archive destination, an inventory hash,
+per-entry content hashes, accepted and target commits and completed verification.
+An archive is not reported as verified until its contents have been checked. A
+cleanup authorization binds the exact resources and the archive, verification and
+decision records that justify removing them. Dirty or unfinished resources remain
+blocking.
+
+## Shared gateway language
+
+The browser experience planned for the rest of round three needs one versioned
+request and response language. This workstream freezes that language and its golden
+examples before any browser implementation starts.
+
+Every request names a protocol version, a stable request identity, an operation, an
+optional run identity, an authority revision when the operation mutates something,
+and an exact parameter object. Unknown fields are rejected. Read operations do not
+pretend to carry a mutation revision. Mutation identity is checked before staleness,
+so retrying the same request returns the original outcome instead of acting twice.
+The same identity with different content is a conflict.
+
+Responses contain exactly one of a result or a typed error. Errors use the existing
+error categories and stable codes, with operator-safe messages and no secrets, raw
+logs or source excerpts. The command exit status maps deterministically from the
+error category, and success is the only zero.
+
+Streaming is line-delimited, not a browser event-source or socket protocol. A stream
+opens explicitly, then carries events, heartbeats, gaps and a final end record. A
+missed history cursor is reported as a visible gap and retained direct replies may
+be replayed; transient tool activity is never reconstructed. A disconnect cancels
+only the subscription, not the run or the underlying agent conversation.
+
+Golden request, response, error and stream examples cover every operation. A fake
+command implements the same wire protocol without calling a model, so later browser
+work can be tested deterministically and the real command can later be checked
+against the same examples. The fake does not replace an end-to-end test of the real
+combined system.
+
+## Packaging policy
+
+The browser work uses only the standard library for its local server and plain
+browser JavaScript for its interface. The already-locked Markdown parser is promoted
+to a direct runtime dependency at its existing locked version; no new wheel or
+framework is introduced. Future interface assets are included by packaging policy
+even before that directory exists, and the policy is tested with temporary fixture
+assets in a copied project. Native file selection and a browser executable remain
+host prerequisites, not Python dependencies.
+
+## Verification and limits
+
+The delivered contract, storage, fixture and packaging tests use stub data and fake
+command invocations only. No paid or live model call is made. The checks run in this
+worktree were the focused contract tests and the repository test and lint suites;
+their actual outcomes are recorded in the worker handover.
+
+The browser interface, conversation broker, workflow authority, archival execution
+and cleanup execution are separate workstreams. This guide does not claim they are
+implemented or accepted here. No human acceptance testing has been performed, and
+no testing feedback exists yet. Native Windows execution was not available in this
+environment, so no Windows verification is claimed. Native desktop file-picker and
+browser behavior remain host-level acceptance evidence for a later stage.

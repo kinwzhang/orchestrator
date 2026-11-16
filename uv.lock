@@ -55,6 +55,7 @@ name = "orc2610-orchestrator"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "markdown-it-py" },
     { name = "platformdirs" },
     { name = "portalocker" },
     { name = "psutil" },
@@ -72,6 +73,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "markdown-it-py", specifier = ">=4.2,<5" },
     { name = "platformdirs", specifier = ">=4,<5" },
     { name = "portalocker", specifier = ">=3,<4" },
     { name = "psutil", specifier = ">=7,<8" },

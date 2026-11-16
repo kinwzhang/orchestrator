@@ -1,0 +1,85 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "expected_revision": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expected Revision"
+    },
+    "operation": {
+      "enum": [
+        "operation.receipt",
+        "development.list",
+        "development.create",
+        "status.get",
+        "workflow.action",
+        "conversation.start",
+        "conversation.attach",
+        "conversation.history",
+        "conversation.finish_planning",
+        "conversation.exit",
+        "chat.send",
+        "answers.save",
+        "answers.notify",
+        "models.catalog",
+        "settings.get",
+        "settings.models.set",
+        "settings.archive.set",
+        "files.pick",
+        "files.read",
+        "files.save",
+        "audit.get",
+        "audit.decide",
+        "integration.verify",
+        "integration.review",
+        "integration.decide",
+        "archive.create",
+        "cleanup.preview",
+        "cleanup.confirm",
+        "events.subscribe"
+      ],
+      "title": "Operation",
+      "type": "string"
+    },
+    "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+    },
+    "request_id": {
+      "title": "Request Id",
+      "type": "string"
+    },
+    "run_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Run Id"
+    },
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "request_id",
+    "operation"
+  ],
+  "title": "GatewayRequest",
+  "type": "object"
+}
