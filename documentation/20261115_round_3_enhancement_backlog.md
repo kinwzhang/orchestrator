@@ -43,8 +43,43 @@ Verified foundations from the first workstream:
 - The fixed packaging policy promotes the already-locked Markdown parser and includes
   future interface assets without introducing a browser framework or new runtime
   dependency.
+- The status node contract now carries explicit incoming causal edges separately
+  from containment, with ordering, uniqueness and cycle rejection, and shared
+  fork/join, retry and legacy status snapshots for the interface and workflow
+  consumers. The lifecycle projection, interface rendering and real round-trip
+  behavior remain separate work.
 
 Post-acceptance verification execution, archive execution, cleanup execution, the
 accounting audit reducer, the browser interface and the conversation broker are not
-claimed complete. No human testing feedback exists yet.
+claimed complete.
+
+## R3 human-testing rework (20261116)
+
+The operator retested candidate `970a0df4d965006167a3bc32c771e48863860ad9` and
+recorded a not-passed result. The raw feedback is preserved in the designated
+testing-feedback product record. The following rework items are open; checking one
+requires delivered, verified implementation in the reworked candidate.
+
+- [ ] Timeline graph rendering with a vertical axis, directed connectors, explicit
+  fork/join/root relationships, parallel attempts and retries, and honest unavailable
+  labels for unknown legacy gaps.
+- [ ] Node selection driving activity and output, with interaction controls only for
+  the selected current planner or human-feedback session, and pinned finished views.
+- [ ] Auto-updating status label using real watch output with a five-line preview and
+  visible truncation marker.
+- [ ] Next placed under the authoritative current node only, with one ordinary next
+  request and stale-revision refresh that cannot advance twice.
+- [ ] Evidenced elapsed duration for non-planner actual nodes; planner nodes show
+  timestamps only; missing evidence shows unavailable.
+- [ ] Directional collapse controls preserving accessible name, keyboard activation,
+  expanded state and adjustable width.
+- [ ] Global archive settings save without a selected development, survive reload,
+  and reject stale or inaccessible destinations without partial writes.
+- [ ] Start planning Q&A with underscore/numeric Markdown filenames and absolute
+  paths creates exactly one valid development with a generated nonempty slug and a
+  single attached planning conversation.
+
+The reworked candidate must pass full checks and both independent reviews before the
+operator retests it. Human acceptance is still pending and is not claimed here.
+
 

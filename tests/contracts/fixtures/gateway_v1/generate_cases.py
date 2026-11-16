@@ -10,7 +10,7 @@ import json
 import uuid
 from pathlib import Path
 
-from orch.contracts import GatewayEvent, GatewayRequest, GatewayResponse
+from orch.contracts import GatewayEvent, GatewayRequest, GatewayResponse, GatewayStatus
 
 HERE = Path(__file__).resolve().parent
 RUN_ID = "run-1"
@@ -42,17 +42,33 @@ def run() -> dict:
     }
 
 
-def node() -> dict:
-    return {"id": "node-1", "parent_id": None, "visit_id": "v1", "attempt_id": "a1",
-            "stage": "PLAN", "kind": "stage", "state": "complete",
-            "started_at": "2026-11-16T00:00:00+00:00",
-            "completed_at": "2026-11-16T00:01:00+00:00", "output_refs": []}
+def node(node_id: str = "node-1", *, parent_id: str | None = None,
+         visit_id: str = "v1", attempt_id: str | None = "a1", stage: str = "PLAN",
+         kind: str = "stage", state: str = "complete",
+         started_at: str | None = "2026-11-16T00:00:00+00:00",
+         completed_at: str | None = "2026-11-16T00:01:00+00:00",
+         predecessor_ids: list[str] | None = None) -> dict:
+    value = {"id": node_id, "parent_id": parent_id, "visit_id": visit_id,
+             "attempt_id": attempt_id, "stage": stage, "kind": kind, "state": state,
+             "started_at": started_at, "completed_at": completed_at,
+             "output_refs": []}
+    if predecessor_ids is not None:
+        value["predecessor_ids"] = list(predecessor_ids)
+    return value
+
+
+def legacy_node(node_id: str = "node-1", *, stage: str = "PLAN",
+                state: str = "complete") -> dict:
+    """Legacy status node with no predecessor field at all (unknown history)."""
+    value = node(node_id, stage=stage, state=state)
+    value.pop("predecessor_ids", None)
+    return value
 
 
 def status() -> dict:
     return {
         "run": run(), "actions": [{"id": "next", "enabled": True, "reason": None}],
-        "nodes": [node()], "current_node_id": "node-1",
+        "nodes": [node(predecessor_ids=[])], "current_node_id": "node-1",
         "issues_summary": {"open": 0, "blocked": 0, "integrity": None},
         "planner_sessions": [{"attempt_id": "a1",
                               "started_at": "2026-11-16T00:00:00+00:00",
@@ -63,6 +79,60 @@ def status() -> dict:
                             "completed_at": "2026-11-16T00:01:00+00:00"}],
         "watch_text": "PREPARE",
     }
+
+
+def status_with(nodes: list[dict], current_node_id: str | None) -> dict:
+    value = status()
+    value["nodes"] = nodes
+    value["current_node_id"] = current_node_id
+    return value
+
+
+def fork_join_status() -> dict:
+    """Two parallel attempts fork from one prerequisite and join at review."""
+    return status_with([
+        node("stage-plan", stage="PLAN", predecessor_ids=[]),
+        node("attempt-review-a1", visit_id="attempt-review-a1", stage="REVIEW",
+             kind="attempt", attempt_id="a1", parent_id="stage-plan",
+             predecessor_ids=["stage-plan"]),
+        node("attempt-review-a2", visit_id="attempt-review-a2", stage="REVIEW",
+             kind="attempt", attempt_id="a2", parent_id="stage-plan",
+             predecessor_ids=["stage-plan"]),
+        node("stage-review-1", visit_id="visit-2", attempt_id=None, stage="REVIEW",
+             parent_id=None,
+             predecessor_ids=["attempt-review-a1", "attempt-review-a2"]),
+        node("stage-prepare-1", visit_id="visit-3", attempt_id=None, stage="PREPARE",
+             state="running", completed_at=None, predecessor_ids=["stage-review-1"]),
+        node("placeholder-merge", visit_id="placeholder-merge", attempt_id=None,
+             stage="MERGE", kind="placeholder", state="future", started_at=None,
+             completed_at=None, predecessor_ids=[]),
+    ], "stage-prepare-1")
+
+
+def retry_status() -> dict:
+    """A retry follows its own failed attempt; the reopened stage has a new visit."""
+    return status_with([
+        node("stage-plan", stage="PLAN", predecessor_ids=[]),
+        node("attempt-code-a1", visit_id="attempt-code-a1", stage="CODE",
+             kind="attempt", attempt_id="a1", parent_id="stage-plan",
+             predecessor_ids=["stage-plan"]),
+        node("attempt-code-a2", visit_id="attempt-code-a2", stage="CODE",
+             kind="retry", attempt_id="a2", parent_id="stage-plan", state="failed",
+             predecessor_ids=["attempt-code-a1"]),
+        node("attempt-code-a3", visit_id="attempt-code-a3", stage="CODE",
+             kind="retry", attempt_id="a3", parent_id="stage-plan",
+             predecessor_ids=["attempt-code-a2"]),
+        node("stage-review-2", visit_id="visit-2", attempt_id=None, stage="REVIEW",
+             predecessor_ids=["attempt-code-a3"]),
+    ], "stage-review-2")
+
+
+def legacy_status() -> dict:
+    """Legacy snapshot without the edge field: unknown history, never inferred."""
+    return status_with([
+        legacy_node("stage-plan", stage="PLAN"),
+        legacy_node("stage-prepare", stage="PREPARE"),
+    ], "stage-prepare")
 
 
 def receipt(name: str = "receipt") -> dict:
@@ -157,6 +227,12 @@ add("development_create_success", case(
     {"run": run()}, run_id=None, revision=REGISTRY))
 add("status_get_success", case(
     "status_get", "status.get", {}, status()))
+add("status_get_fork_join", case(
+    "status_get_fork_join", "status.get", {}, fork_join_status()))
+add("status_get_retry", case(
+    "status_get_retry", "status.get", {}, retry_status()))
+add("status_get_legacy", case(
+    "status_get_legacy", "status.get", {}, legacy_status()))
 add("workflow_action_success", case(
     "workflow_action", "workflow.action", {"action": "next", "notes_document": None},
     {"status": status(), "receipt": receipt()}, revision=REVISION))
@@ -419,4 +495,5 @@ if __name__ == "__main__":
     write("request.schema.json", GatewayRequest.model_json_schema())
     write("response.schema.json", GatewayResponse.model_json_schema())
     write("event.schema.json", GatewayEvent.model_json_schema())
+    write("graph.schema.json", GatewayStatus.model_json_schema())
     print(f"wrote {len(CASES)} cases and {len(STREAMS)} streams")

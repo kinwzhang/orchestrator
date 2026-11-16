@@ -2748,6 +2748,15 @@ class GatewayAction(StrictModel):
 
 
 class GatewayNode(StrictModel):
+    """One status node. ``parent_id`` is containment; ``predecessor_ids`` is causal.
+
+    ``predecessor_ids`` lists the immediate incoming causal edges, ordered by
+    stable event order. An empty list means either a genuine root of the current
+    snapshot or unknown legacy history; consumers must never infer sequence from
+    array position and must label the gap as unavailable instead of inventing an
+    edge. Missing legacy data loads with the empty default and is not rewritten.
+    """
+
     id: str = Field(min_length=1)
     parent_id: str | None = None
     visit_id: str = Field(min_length=1)
@@ -2758,11 +2767,59 @@ class GatewayNode(StrictModel):
     started_at: str | None = None
     completed_at: str | None = None
     output_refs: list[Ref] = Field(default_factory=list)
+    predecessor_ids: list[str] = Field(default_factory=list)
 
     @field_validator("started_at", "completed_at")
     @classmethod
     def timestamps_utc(cls, value):
         return None if value is None else _utc_timestamp(value)
+
+    @field_validator("predecessor_ids")
+    @classmethod
+    def predecessor_edges_are_unique(cls, value):
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError("predecessor_ids entries must be non-empty strings")
+        if len(set(value)) != len(value):
+            raise ValueError("predecessor_ids contains a duplicate edge")
+        return value
+
+    @model_validator(mode="after")
+    def predecessor_is_not_self(self):
+        if self.id in self.predecessor_ids:
+            raise ValueError("predecessor_ids contains a self-edge")
+        return self
+
+
+def _validate_causal_graph(nodes: Sequence[GatewayNode],
+                           current_node_id: str | None) -> None:
+    """Reject duplicate ids, dangling references and directed cycles in a snapshot."""
+    ids = [node.id for node in nodes]
+    if len(set(ids)) != len(ids):
+        raise ValueError("nodes must have unique ids within one status snapshot")
+    known = set(ids)
+    if current_node_id is not None and current_node_id not in known:
+        raise ValueError("current_node_id must reference a node in the snapshot")
+    successors: dict[str, list[str]] = {node_id: [] for node_id in known}
+    indegree: dict[str, int] = {node_id: 0 for node_id in known}
+    for node in nodes:
+        for predecessor in node.predecessor_ids:
+            if predecessor not in known:
+                raise ValueError(
+                    f"dangling predecessor reference {predecessor!r} on node {node.id!r}")
+            successors[predecessor].append(node.id)
+            indegree[node.id] += 1
+    ready = [node_id for node_id, degree in indegree.items() if degree == 0]
+    ordered = 0
+    while ready:
+        node_id = ready.pop()
+        ordered += 1
+        for child in successors[node_id]:
+            indegree[child] -= 1
+            if indegree[child] == 0:
+                ready.append(child)
+    if ordered != len(nodes):
+        raise ValueError("predecessor_ids must not contain a directed cycle")
 
 
 class GatewayStatus(StrictModel):
@@ -2774,6 +2831,11 @@ class GatewayStatus(StrictModel):
     planner_sessions: list[dict] = Field(default_factory=list)
     agent_activity: list[dict] = Field(default_factory=list)
     watch_text: str = ""
+
+    @model_validator(mode="after")
+    def causal_graph_is_valid(self):
+        _validate_causal_graph(self.nodes, self.current_node_id)
+        return self
 
 
 class GatewayAnswer(StrictModel):
