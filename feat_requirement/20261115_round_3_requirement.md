@@ -103,3 +103,77 @@ explicit reread/resume is supported without promising simultaneous turns.
 
 The raw Q032 answers remain verbatim in qa.md. These amendments finalize planning
 for review only and do not authorize implementation, live calls or run advancement.
+
+## R3 human-testing rework (20261116)
+
+The operator retested candidate `970a0df4d965006167a3bc32c771e48863860ad9` and
+recorded a not-passed result. The raw testing feedback is preserved verbatim in the
+designated testing-feedback product record. The following outcomes reconcile that
+feedback with this requirement; they refine the existing UI requirement and do not
+authorize execution approval or claim that the reported errors are already fixed.
+
+### Timeline graph
+
+The In Progress timeline is a top-to-bottom vertical axis with directed connectors
+between nodes. It shows actual visits, parallel attempts, forks, joins and retries
+from authoritative causal evidence, not from card order. Hierarchical containment is
+not a causal relationship. Every finished node with known history shows the edge to
+its evidenced successor; the planner root has no predecessor and the final terminal
+node has no successor. Unknown legacy history is labelled unavailable rather than
+linked by array position, and an incomplete snapshot may show an open frontier
+without inventing future completions. The authoritative status source, current node,
+actions, watch text, agent activity and output references remain unchanged; the
+interface does not add a second workflow authority.
+
+### Selection and interaction
+
+Opening any In Progress development shows its timeline. Selecting a node opens that
+node's activity and permitted output, and a finished view stays pinned while the rest
+of the interface refreshes. Chat, Save and Send controls appear only for the selected
+current planner or human-feedback session that accepts input. Non-interactive agent
+nodes show permitted activity and output without input controls, and no unrelated
+stream is shown constantly. Returning to the current node restores the current view.
+Hidden reasoning and transient shell or tool streams are never displayed or persisted.
+
+### Status, Next, time and collapse
+
+- Status is an auto-updating label next to the development name. Its preview uses
+  real watch output and displays at most five logical lines with a visible truncation
+  marker; the full command output remains available. Start/stop observation never
+  advances the workflow or unpins history.
+- Next appears under the current selected node only when its authoritative next
+  action is enabled. Completed, historical, placeholder and blocked nodes never show
+  an actionable Next. One click issues one ordinary next request with the current
+  revision; a stale rejection refreshes without automatically advancing twice.
+- Non-planner actual nodes display evidenced elapsed duration: completed duration
+  freezes, an active duration derives from the UTC start and stops on terminal
+  evidence, and missing timestamps show unavailable with no negative duration.
+  Planner nodes display start and end timestamps only, with no elapsed counter.
+  System-local display and UTC persistence are unchanged.
+- The panel shows a left arrow when expanded and a right arrow when collapsed, keeps
+  its accessible name, keyboard activation and expanded state, and retains
+  adjustable width.
+
+### Archive settings and new development
+
+- With no selected development, the native archive picker plus global Save succeeds,
+  survives reload and does not require a run entry. Repository-scoped configuration
+  and active-development settings remain supported. Cancelling changes nothing, and
+  stale revisions or invalid or inaccessible destinations produce actionable typed
+  errors without partial configuration writes.
+- Starting planning Q&A with the reported underscore and numeric Markdown filename
+  and absolute project and requirement paths creates exactly one valid development
+  and attaches its planning conversation. A valid nonempty feature slug is generated
+  with collision handling, and the original selected file paths are never altered.
+  Empty, cancelled or missing inputs create no partial run, and a duplicate retry
+  reuses its request identity without creating a second run or conversation.
+
+### Preserved constraints
+
+Retained W02 work is not redispatched, its documentation remains reviewable, earlier
+successful fixes are preserved, and all historical attempt, issue, repair and review
+accounting remains intact. The reworked candidate must pass full checks and both
+independent reviews before returning for explicit human retest. The rework is
+sequential: contracts and shared fixtures first, then the interface and agent work,
+then the workflow, CLI and real round-trip integration. Presentation-only feedback
+recorded separately is deferred to round four.
