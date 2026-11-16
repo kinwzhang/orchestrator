@@ -16,8 +16,11 @@
     function doc() { return frame.contentDocument; }
     function win() { return frame.contentWindow; }
     function click(id) { doc().getElementById(id).click(); }
-    function nodeCard(id) { return doc().querySelector(`[data-node-id="${id}"] .node-card`); }
+    function nodeEl(id) { return doc().querySelector(`[data-node-id="${id}"]`); }
+    function nodeCard(id) { return nodeEl(id).querySelector(".node-card"); }
     function selectNode(id) { nodeCard(id).click(); }
+    function rectOf(id) { return nodeCard(id).getBoundingClientRect(); }
+    function rect(el) { return el.getBoundingClientRect(); }
     function setValue(id, value) {
       const element = doc().getElementById(id);
       element.value = value;
@@ -57,18 +60,114 @@
     async function ready() {
       await waitFor(() => testState() && testState().ready);
       await waitFor(() => doc().querySelectorAll("#timeline li.timeline-node").length > 0);
+      await sleep(80);
     }
 
-    function assertVerticalGraph() {
-      const timeline = doc().getElementById("timeline");
-      check("timeline is a column", getComputedStyle(timeline).flexDirection === "column");
-      const nodes = [...timeline.querySelectorAll("li.timeline-node")];
-      let increasing = true;
-      for (let index = 1; index < nodes.length; index += 1) {
-        if (!(nodes[index].offsetTop > nodes[index - 1].offsetTop)) increasing = false;
+    function overlaps(a, b) {
+      return a.left < b.right - 1 && b.left < a.right - 1
+        && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    }
+
+    function assertNoNodeOverlap() {
+      const nodes = [...doc().querySelectorAll("#timeline li.timeline-node .node-card")];
+      let ok = true;
+      for (let i = 0; i < nodes.length; i += 1) {
+        for (let j = i + 1; j < nodes.length; j += 1) {
+          if (overlaps(rect(nodes[i]), rect(nodes[j]))) ok = false;
+        }
       }
-      check("nodes stack top-to-bottom", increasing);
-      check("axis container is positioned", getComputedStyle(timeline).position === "relative");
+      check("no timeline node overlaps", ok);
+    }
+
+    function assertMeasuredEdges(expected, expectedArrows) {
+      const state = testState();
+      check("visible directed connector count matches evidence edges",
+        state.edgeCount === expected);
+      check("one measured arrowhead per node with a prerequisite",
+        state.arrowCount === expectedArrows);
+      const paths = [...doc().querySelectorAll("#timeline-edges .edge-path")];
+      check("connectors are real SVG paths", paths.length === expected);
+      let endpointOk = true;
+      for (const path of paths) {
+        const from = path.dataset.from;
+        const to = path.dataset.to;
+        const box = path.getBBox();
+        const source = rectOf(from);
+        const target = rectOf(to);
+        const origin = rect(doc().getElementById("timeline-canvas"));
+        const top = box.y + origin.top;
+        const bottom = box.y + box.height + origin.top;
+        const left = box.x + origin.left;
+        const right = box.x + box.width + origin.left;
+        if (Math.abs(top - source.bottom) > 3) endpointOk = false;
+        if (bottom > target.top + 3 || bottom < target.top - 20) endpointOk = false;
+        if (left < Math.min(source.left, target.left) - 3) endpointOk = false;
+        if (right > Math.max(source.right, target.right) + 3) endpointOk = false;
+      }
+      check("each connector starts at a measured predecessor bottom", endpointOk);
+      check("arrow marker definition is present",
+        Boolean(doc().querySelector("#timeline-edges marker#timeline-arrow")));
+    }
+
+    function assertBranchGeometry() {
+      const plan = rectOf("stage-plan");
+      const a1 = rectOf("attempt-review-a1");
+      const a2 = rectOf("attempt-review-a2");
+      const join = rectOf("stage-review-1");
+      check("root sits above its successors", plan.bottom <= a1.top && plan.bottom <= a2.top);
+      check("fork branches sit side by side on one row",
+        Math.abs(a1.top - a2.top) < 3 && a1.right <= a2.left + 1);
+      check("fork branch centers differ", Math.abs(
+        (a1.left + a1.width / 2) - (a2.left + a2.width / 2)) > 40);
+      check("join sits below both branches", join.top >= Math.max(a1.bottom, a2.bottom));
+      const joinCenter = join.left + join.width / 2;
+      check("join is horizontally between its branch centers",
+        joinCenter > Math.min(a1.left + a1.width / 2, a2.left + a2.width / 2) - 2 &&
+        joinCenter < Math.max(a1.left + a1.width / 2, a2.left + a2.width / 2) + 2);
+      check("later stage follows the join",
+        rectOf("stage-prepare-1").top >= join.bottom);
+      check("no fabricated edge touches the placeholder",
+        [...doc().querySelectorAll("#timeline-edges .edge-path")].every(
+          (path) => path.dataset.from !== "placeholder-merge"
+            && path.dataset.to !== "placeholder-merge"));
+    }
+
+    function assertWorkspaceLayout() {
+      const timeline = rect(doc().getElementById("timeline-wrap"));
+      const detail = rect(doc().getElementById("node-detail"));
+      const main = rect(doc().getElementById("main-body"));
+      check("node detail is to the right of the bounded timeline",
+        detail.left >= timeline.right - 1);
+      check("timeline does not take the whole width",
+        timeline.width < main.width * 0.62);
+      check("timeline region scrolls independently",
+        getComputedStyle(doc().getElementById("timeline-scroll")).overflow === "auto");
+      check("node detail has its own scroll region",
+        getComputedStyle(doc().getElementById("node-detail")).overflow === "auto");
+    }
+
+    async function setViewport(width, height) {
+      frame.width = width;
+      if (height) frame.height = height;
+      await sleep(260);
+    }
+
+    function assertStatusCollapsed() {
+      const panel = doc().getElementById("status-panel");
+      const toggle = doc().getElementById("status-toggle");
+      check("status panel is collapsed at first", panel.classList.contains("collapsed"));
+      check("status toggle is a keyboard-reachable native button",
+        toggle.tagName === "BUTTON" && toggle.tabIndex >= 0);
+      check("collapsed status toggle exposes aria state",
+        toggle.getAttribute("aria-expanded") === "false");
+      check("collapsed status body is not rendered",
+        getComputedStyle(doc().getElementById("status-body")).display === "none");
+      check("status floats at the page end",
+        getComputedStyle(panel).position === "fixed");
+    }
+
+    function openOverlayOn(cell) {
+      cell.dispatchEvent(new (win().MouseEvent)("mouseenter", { bubbles: false }));
     }
 
     const scenarios = {
@@ -78,7 +177,8 @@
         check("sticky header", getComputedStyle(header).position === "sticky");
         check("settings button visible", doc().getElementById("settings-button").offsetParent !== null);
         check("panel resizer present", Boolean(doc().getElementById("panel-resizer")));
-        assertVerticalGraph();
+        check("status label sits beside the development name",
+          doc().getElementById("development-status").textContent.includes("PREPARE"));
 
         const panel = doc().getElementById("project-panel");
         const toggle = doc().getElementById("panel-toggle");
@@ -103,19 +203,10 @@
 
         check("development tabs rendered", doc().querySelectorAll("#tab-bar button").length >= 1);
         check("in-progress group populated", doc().querySelectorAll("#list-in-progress li").length >= 1);
-
-        check("fork attempts share a depth",
-          doc().querySelector('[data-node-id="attempt-review-a1"]').dataset.depth ===
-          doc().querySelector('[data-node-id="attempt-review-a2"]').dataset.depth);
-        check("join sits below its attempts",
-          Number(doc().querySelector('[data-node-id="stage-review-1"]').dataset.depth) >
-          Number(doc().querySelector('[data-node-id="attempt-review-a1"]').dataset.depth));
-        check("fork relation is explicit",
-          doc().querySelector('[data-node-id="stage-plan"] .node-relation').textContent.includes("Forks to 2"));
-        check("join relation is explicit",
-          doc().querySelector('[data-node-id="stage-review-1"] .node-relation').textContent.includes("Joins 2"));
-        check("directed connectors exist",
-          doc().querySelectorAll("#timeline .edge-down").length === 4);
+        assertWorkspaceLayout();
+        assertBranchGeometry();
+        assertMeasuredEdges(5, 4);
+        assertNoNodeOverlap();
 
         const actionsBefore = counts()["workflow.action"] || 0;
         check("Next sits under the current node", Boolean(
@@ -143,8 +234,11 @@
         check("pinned view survives refresh", !doc().getElementById("history-banner").hidden);
         check("pinned node stays selected",
           testState().selectedNodeId === "stage-plan");
+        check("selected node detail survives graph rerender",
+          doc().getElementById("node-detail-title").textContent.includes("PLAN"));
         check("refresh observes status only",
           (counts()["workflow.action"] || 0) === actionsBefore + 1);
+        check("toggle observes once per second", testState().refreshIntervalMs === 1000);
         click("refresh-toggle");
         check("refresh stops",
           doc().getElementById("refresh-toggle").getAttribute("aria-pressed") === "false");
@@ -152,6 +246,326 @@
         check("return to current hides pin", doc().getElementById("history-banner").hidden);
         check("return selects current node",
           testState().selectedNodeId === "stage-prepare-1");
+      },
+
+      async graph_fork_join() {
+        await ready();
+        check("all actual and placeholder nodes render",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 6);
+        check("root depth is zero",
+          nodeEl("stage-plan").dataset.depth === "0");
+        check("parallel attempts share a rank",
+          nodeEl("attempt-review-a1").dataset.depth ===
+          nodeEl("attempt-review-a2").dataset.depth);
+        check("join follows attempts",
+          Number(nodeEl("stage-review-1").dataset.depth) ===
+          Number(nodeEl("attempt-review-a1").dataset.depth) + 1);
+        check("predecessor datasets are explicit",
+          nodeEl("stage-review-1").dataset.predecessorIds ===
+          "attempt-review-a1,attempt-review-a2");
+        check("fork label names cardinality",
+          nodeEl("stage-plan").querySelector(".node-relation").textContent.includes("Forks to 2"));
+        check("join label names cardinality",
+          nodeEl("stage-review-1").querySelector(".node-relation").textContent.includes("Joins 2"));
+        assertBranchGeometry();
+        assertMeasuredEdges(5, 4);
+        assertNoNodeOverlap();
+        check("placeholder has no Next", !nodeCard("placeholder-merge").querySelector("#next-button"));
+
+        await setViewport(480, 900);
+        check("narrow layout keeps every node",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 6);
+        const scroll = doc().getElementById("timeline-scroll");
+        check("narrow layout scrolls horizontally instead of flattening causality",
+          scroll.scrollWidth > scroll.clientWidth + 4);
+        check("narrow layout stacks detail by accessible flow",
+          rect(doc().getElementById("node-detail")).top >=
+          rect(doc().getElementById("timeline-wrap")).bottom - 1);
+        check("narrow layout preserves branch side-by-side placement",
+          rectOf("attempt-review-a1").top === rectOf("attempt-review-a2").top);
+        assertMeasuredEdges(5, 4);
+        check("narrow layout still exposes node detail",
+          doc().getElementById("node-detail").offsetHeight > 0 &&
+          doc().getElementById("node-detail-title").textContent.length > 0);
+        await setViewport(1280, 900);
+        assertWorkspaceLayout();
+        assertBranchGeometry();
+        assertMeasuredEdges(5, 4);
+        check("wide layout keeps cards visible", nodeCard("stage-prepare-1").offsetHeight > 0);
+      },
+
+      async graph_unequal() {
+        await ready();
+        check("unequal fork fixture renders",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 7);
+        const a1 = rectOf("attempt-review-a1");
+        const extended = rectOf("attempt-review-a1b");
+        const a2 = rectOf("attempt-review-a2");
+        const join = rectOf("stage-review-1");
+        check("branch with an extra node runs deeper",
+          extended.top > a2.bottom - 1);
+        check("extra node stays in its branch lane",
+          Math.abs((extended.left + extended.width / 2)
+            - (a1.left + a1.width / 2)) < 4);
+        check("unequal branches converge on the shared join",
+          join.top >= Math.max(extended.bottom, a2.bottom));
+        check("join stays between the two branch lanes",
+          (join.left + join.width / 2) > Math.min(
+            a2.left + a2.width / 2, extended.left + extended.width / 2) - 1 &&
+          (join.left + join.width / 2) < Math.max(
+            a2.left + a2.width / 2, extended.left + extended.width / 2) + 1);
+        check("six evidence connectors are drawn", testState().edgeCount === 6);
+        check("multi-edge join has one arrowhead",
+          doc().querySelectorAll('#timeline-edges .edge-path[data-to="stage-review-1"]').length === 2 &&
+          doc().querySelectorAll('#timeline-edges .edge-path[marker-end][data-to="stage-review-1"]').length === 1);
+        assertNoNodeOverlap();
+        check("frontier has no fabricated successor",
+          !doc().querySelector('#timeline li[data-node-id="stage-prepare-1"] .node-relation')
+            .textContent.includes("Forks to"));
+      },
+
+      async graph_retry() {
+        await ready();
+        check("retry chain renders", doc().querySelectorAll("#timeline li.timeline-node").length === 5);
+        check("retry follows its own attempt",
+          nodeCard("attempt-code-a2").textContent.includes("Retry after: attempt-code-a1"));
+        check("failed attempt keeps text state",
+          nodeEl("attempt-code-a2").dataset.state === "failed");
+        check("retry chain follows its own failed attempts",
+          Number(nodeEl("attempt-code-a2").dataset.depth) ===
+          Number(nodeEl("attempt-code-a1").dataset.depth) + 1 &&
+          Number(nodeEl("attempt-code-a3").dataset.depth) ===
+          Number(nodeEl("attempt-code-a2").dataset.depth) + 1);
+        check("completed current node has no Next", !doc().querySelector("#next-button"));
+        check("completed elapsed duration freezes",
+          nodeCard("attempt-code-a1").textContent.includes("Elapsed: 1m 0s"));
+        check("planner shows timestamps without elapsed counter",
+          nodeCard("stage-plan").textContent.includes("Planner timestamps only") &&
+          !nodeCard("stage-plan").textContent.includes("Elapsed:"));
+        check("retry chain draws four connectors", testState().edgeCount === 4);
+        selectNode("attempt-code-a2");
+        check("failed historical node pinned", !doc().getElementById("history-banner").hidden);
+        check("non-interactive node hides input", doc().getElementById("interaction").hidden);
+        check("node activity is shown for selected node",
+          doc().getElementById("node-detail-title").textContent.includes("CODE"));
+      },
+
+      async graph_legacy() {
+        await ready();
+        check("legacy nodes render", doc().querySelectorAll("#timeline li.timeline-node").length === 2);
+        check("first legacy node is the snapshot root",
+          nodeCard("stage-plan").textContent.includes("Root of this snapshot"));
+        check("unknown legacy predecessor is labelled",
+          nodeCard("stage-prepare").textContent.includes("Predecessor unavailable (legacy evidence gap)"));
+        check("legacy gap is not linked by array position", testState().edgeCount === 0);
+        check("legacy gap has no arrowheads",
+          doc().querySelectorAll("#timeline-edges .edge-path").length === 0);
+        check("legacy gap is visibly marked",
+          nodeEl("stage-prepare").classList.contains("node-legacy"));
+        check("legacy rows remain sequential without claimed causality",
+          rectOf("stage-prepare").top > rectOf("stage-plan").bottom - 1);
+        check("legacy completed elapsed freezes",
+          nodeCard("stage-prepare").textContent.includes("Elapsed: 1m 0s"));
+      },
+
+      async graph_selection() {
+        await ready();
+        selectNode("attempt-review-a1");
+        check("selecting history pins the view", !doc().getElementById("history-banner").hidden);
+        check("selected node detail is that attempt",
+          doc().getElementById("node-detail-title").textContent.includes("REVIEW"));
+        check("selected historical node has no Next", !doc().querySelector("#next-button"));
+        check("non-interactive historical node hides chat controls",
+          doc().getElementById("interaction").hidden);
+        check("selected node shows retained activity",
+          doc().getElementById("node-activity").textContent.length > 0);
+        await testState().refreshStatus();
+        check("pinned selection survives graph rerender",
+          testState().selectedNodeId === "attempt-review-a1" &&
+          !doc().getElementById("history-banner").hidden);
+        selectNode("placeholder-merge");
+        check("future placeholder is inspectable but not actionable",
+          doc().getElementById("node-detail-title").textContent.includes("MERGE") &&
+          !doc().querySelector("#next-button"));
+        click("return-current");
+        check("return restores the current view", doc().getElementById("history-banner").hidden);
+        check("current agent node still hides chat controls",
+          doc().getElementById("interaction").hidden);
+      },
+
+      async node_interaction_planner() {
+        await ready();
+        check("current planner shows the interaction area",
+          !doc().getElementById("interaction").hidden);
+        check("interaction is inside the right-hand node detail",
+          doc().getElementById("node-detail").contains(doc().getElementById("interaction")));
+        check("planner chat log is present",
+          doc().getElementById("chat-send").offsetParent !== null);
+        check("planner save visible", doc().getElementById("chat-save").offsetParent !== null);
+      },
+
+      async status_panel() {
+        await ready();
+        assertStatusCollapsed();
+        const panel = doc().getElementById("status-panel");
+        const timeline = doc().getElementById("timeline-scroll");
+        const beforeHeight = rect(timeline).height;
+        click("status-toggle");
+        await sleep(120);
+        check("status toggle expands", panel.classList.contains("expanded"));
+        check("expanded status exposes aria state",
+          doc().getElementById("status-toggle").getAttribute("aria-expanded") === "true");
+        check("expanded status is capped at a quarter of the viewport",
+          rect(panel).height <= win().innerHeight * 0.25 + 2);
+        check("timeline height is not consumed by the floating status",
+          Math.abs(rect(timeline).height - beforeHeight) < 3);
+        check("status body scrolls inside its cap",
+          getComputedStyle(doc().getElementById("status-body")).overflow === "auto");
+        click("status-toggle");
+        check("status toggle collapses again", panel.classList.contains("collapsed"));
+        assertWorkspaceLayout();
+        await setViewport(520, 800);
+        check("narrow layout keeps horizontal graph scrolling",
+          timeline.scrollWidth > timeline.clientWidth + 4);
+        check("narrow layout keeps the detail accessible below the graph",
+          rect(doc().getElementById("node-detail")).top >=
+          rect(doc().getElementById("timeline-wrap")).bottom - 1);
+      },
+
+      async watch_zero() {
+        await ready();
+        check("structured table exists", Boolean(testState().watchTable));
+        check("table has the exact nine watch columns",
+          JSON.stringify(testState().watchTable.columns) === JSON.stringify(
+            ["Agent", "Status", "Attempt", "Provider", "Model", "Elapsed",
+             "Last activity (local)", "Checks", "Output"]));
+        check("zero output is a real empty cell",
+          testState().watchTable.outputLines[0] === 0);
+        const cell = doc().querySelector("#watch-table td.output-cell");
+        check("zero output shows an explicit empty marker",
+          cell.textContent.includes("(no output)"));
+        check("zero output has no truncation marker",
+          !cell.querySelector(".output-marker"));
+        openOverlayOn(cell);
+        check("zero output overlay says no output",
+          doc().getElementById("output-overlay-text").textContent === "(no output)");
+        win().__orchTest.closeOutputOverlay();
+      },
+
+      async watch_five() {
+        await ready();
+        const cell = doc().querySelector("#watch-table td.output-cell");
+        check("five-line output shows exactly five lines",
+          cell.querySelector(".output-preview").textContent.split("\n").length === 5);
+        check("five-line output has no truncation",
+          !cell.querySelector(".output-marker"));
+        check("five-line output keeps the complete fifth line",
+          cell.textContent.includes("working line 5"));
+        check("full console watch remains available",
+          doc().getElementById("status-text").textContent.includes("working line 5"));
+        openOverlayOn(cell);
+        check("overlay shows the complete permitted output",
+          doc().getElementById("output-overlay-text").textContent.includes("working line 5"));
+        win().__orchTest.closeOutputOverlay();
+      },
+
+      async watch_over() {
+        await ready();
+        const cell = doc().querySelector("#watch-table td.output-cell");
+        const lines = cell.querySelector(".output-preview").textContent.split("\n");
+        check("long output preview uses at most five lines including the marker",
+          lines.length === 5);
+        check("four data lines plus a truncation marker",
+          cell.querySelectorAll(".output-marker").length === 1 &&
+          lines[4].includes("more lines"));
+        check("complete output is retained before truncation",
+          testState().watchTable.outputLines[0] === 8);
+        check("table has a second, empty-output row",
+          testState().watchTable.outputLines[1] === 0);
+        openOverlayOn(cell);
+        const overlay = doc().getElementById("output-overlay");
+        const overlayText = () => doc().getElementById("output-overlay-text").textContent;
+        const frozen = overlayText();
+        check("hover overlay shows all eight lines",
+          frozen.split("\n").length === 8 && frozen.includes("trace line 8"));
+        await testState().refreshStatus();
+        check("refresh cannot mutate the frozen overlay", overlayText() === frozen);
+        cell.dispatchEvent(new (win().MouseEvent)("mouseleave"));
+        overlay.dispatchEvent(new (win().MouseEvent)("mouseenter"));
+        await sleep(320);
+        check("pointer movement into the overlay keeps it open",
+          !overlay.hidden);
+        doc().dispatchEvent(new (win().KeyboardEvent)("keydown", { key: "Escape", bubbles: true }));
+        check("Escape closes the overlay", overlay.hidden);
+        openOverlayOn(cell);
+        check("reopening takes a fresh observation",
+          !doc().getElementById("output-overlay").hidden);
+        win().__orchTest.closeOutputOverlay();
+      },
+
+      async overlay_refresh() {
+        await ready();
+        const cell = doc().querySelector("#watch-table td.output-cell");
+        check("initial observation has eight lines", testState().watchTable.outputLines[0] === 8);
+        openOverlayOn(cell);
+        const overlay = doc().getElementById("output-overlay");
+        const frozen = overlay.textContent;
+        check("overlay starts from the first observation",
+          frozen.includes("trace line 8") && !frozen.includes("refresh observation"));
+        click("status-toggle");
+        click("refresh-toggle");
+        await waitFor(() => (counts()["status.get"] || 0) >= 3, 8000);
+        click("refresh-toggle");
+        await sleep(200);
+        check("table reflects a later observation",
+          testState().watchTable.outputLines[0] > 8 &&
+          doc().querySelector("#watch-table td.output-cell .output-marker").textContent
+            .includes("more lines"));
+        check("frozen overlay was not mutated by refresh",
+          overlay.textContent === frozen && !overlay.hidden);
+        check("refresh never advances the workflow",
+          (counts()["workflow.action"] || 0) === 0);
+        win().__orchTest.closeOutputOverlay();
+        openOverlayOn(doc().querySelector("#watch-table td.output-cell"));
+        check("reopened overlay uses the fresh observation",
+          doc().getElementById("output-overlay-text").textContent.includes("refresh observation"));
+        win().__orchTest.closeOutputOverlay();
+      },
+
+      async watch_unavailable() {
+        await ready();
+        check("legacy snapshot labels the watch table unavailable",
+          doc().getElementById("watch-preview").textContent.includes(
+            "structured watch table is unavailable"));
+        check("legacy snapshot keeps the console watch text",
+          doc().getElementById("status-text").textContent.includes("PREPARE"));
+        check("no invented table rows for a legacy snapshot",
+          !doc().querySelector("#watch-table"));
+      },
+
+      async elapsed_running() {
+        await ready();
+        testState().setNow("2026-11-16T00:02:05+00:00");
+        await testState().refreshStatus();
+        check("running elapsed derives from UTC start",
+          nodeCard("stage-prepare-1").textContent.includes("Elapsed: 2m 5s"));
+        check("completed elapsed is frozen",
+          nodeCard("attempt-review-a1").textContent.includes("Elapsed: 1m 0s"));
+        selectNode("stage-plan");
+        check("planner shows timestamps without elapsed",
+          nodeCard("stage-plan").textContent.includes("Planner timestamps only") &&
+          !nodeCard("stage-plan").textContent.includes("Elapsed:"));
+        check("missing start shows unavailable",
+          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
+            state: "running", started_at: null }) === "elapsed unavailable");
+        check("terminal node without completion shows unavailable",
+          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
+            state: "complete", started_at: "2026-11-16T00:00:00+00:00",
+            completed_at: null }) === "elapsed unavailable");
+        check("negative duration is never shown",
+          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
+            state: "complete", started_at: "2026-11-16T00:02:00+00:00",
+            completed_at: "2026-11-16T00:01:00+00:00" }) === "elapsed unavailable");
       },
 
       async new_development() {
@@ -224,172 +638,6 @@
         check("popup dismisses", doc().getElementById("popup").hidden);
         click("settings-edit");
         check("failed catalog blocks settings save", doc().getElementById("settings-save").disabled);
-      },
-
-      async graph_fork_join() {
-        await ready();
-        assertVerticalGraph();
-        check("all actual and placeholder nodes render",
-          doc().querySelectorAll("#timeline li.timeline-node").length === 6);
-        check("root depth is zero",
-          doc().querySelector('[data-node-id="stage-plan"]').dataset.depth === "0");
-        check("parallel attempts share depth",
-          doc().querySelector('[data-node-id="attempt-review-a1"]').dataset.depth ===
-          doc().querySelector('[data-node-id="attempt-review-a2"]').dataset.depth);
-        check("join follows attempts",
-          Number(doc().querySelector('[data-node-id="stage-review-1"]').dataset.depth) ===
-          Number(doc().querySelector('[data-node-id="attempt-review-a1"]').dataset.depth) + 1);
-        check("predecessor datasets are explicit",
-          doc().querySelector('[data-node-id="stage-review-1"]').dataset.predecessorIds ===
-          "attempt-review-a1,attempt-review-a2");
-        check("fork label names cardinality",
-          doc().querySelector('[data-node-id="stage-plan"] .node-relation').textContent.includes("Forks to 2"));
-        check("join label names cardinality",
-          doc().querySelector('[data-node-id="stage-review-1"] .node-relation').textContent.includes("Joins 2"));
-        check("directed arrows only where causality is known",
-          doc().querySelectorAll("#timeline .edge-down").length === 4);
-        check("placeholder has no Next", !nodeCard("placeholder-merge").querySelector("#next-button"));
-
-        frame.width = 480;
-        await sleep(150);
-        assertVerticalGraph();
-        frame.width = 1280;
-        await sleep(150);
-        assertVerticalGraph();
-        check("wide layout keeps cards visible", nodeCard("stage-prepare-1").offsetHeight > 0);
-      },
-
-      async graph_retry() {
-        await ready();
-        check("retry chain renders", doc().querySelectorAll("#timeline li.timeline-node").length === 5);
-        check("retry follows its own attempt",
-          nodeCard("attempt-code-a2").textContent.includes("Retry after: attempt-code-a1"));
-        check("failed attempt keeps text state",
-          doc().querySelector('[data-node-id="attempt-code-a2"]').dataset.state === "failed");
-        check("retry chain follows its own failed attempts",
-          Number(doc().querySelector('[data-node-id="attempt-code-a2"]').dataset.depth) ===
-          Number(doc().querySelector('[data-node-id="attempt-code-a1"]').dataset.depth) + 1 &&
-          Number(doc().querySelector('[data-node-id="attempt-code-a3"]').dataset.depth) ===
-          Number(doc().querySelector('[data-node-id="attempt-code-a2"]').dataset.depth) + 1);
-        check("completed current node has no Next", !doc().querySelector("#next-button"));
-        check("completed elapsed duration freezes",
-          nodeCard("attempt-code-a1").textContent.includes("Elapsed: 1m 0s"));
-        check("planner shows timestamps without elapsed counter",
-          nodeCard("stage-plan").textContent.includes("Planner timestamps only") &&
-          !nodeCard("stage-plan").textContent.includes("Elapsed:"));
-        selectNode("attempt-code-a2");
-        check("failed historical node pinned", !doc().getElementById("history-banner").hidden);
-        check("non-interactive node hides input", doc().getElementById("interaction").hidden);
-        check("node activity is shown for selected node",
-          doc().getElementById("node-detail-title").textContent.includes("CODE"));
-      },
-
-      async graph_legacy() {
-        await ready();
-        check("legacy nodes render", doc().querySelectorAll("#timeline li.timeline-node").length === 2);
-        check("first legacy node is the snapshot root",
-          nodeCard("stage-plan").textContent.includes("Root of this snapshot"));
-        check("unknown legacy predecessor is labelled",
-          nodeCard("stage-prepare").textContent.includes("Predecessor unavailable (legacy evidence gap)"));
-        check("legacy gap is not linked by array position",
-          doc().querySelectorAll("#timeline .edge-down").length === 0);
-        check("legacy gap is visibly marked",
-          doc().querySelector('[data-node-id="stage-prepare"]').classList.contains("node-legacy"));
-        check("legacy completed elapsed freezes",
-          nodeCard("stage-prepare").textContent.includes("Elapsed: 1m 0s"));
-      },
-
-      async graph_selection() {
-        await ready();
-        selectNode("attempt-review-a1");
-        check("selecting history pins the view", !doc().getElementById("history-banner").hidden);
-        check("selected node detail is that attempt",
-          doc().getElementById("node-detail-title").textContent.includes("REVIEW"));
-        check("selected historical node has no Next", !doc().querySelector("#next-button"));
-        check("non-interactive historical node hides chat controls",
-          doc().getElementById("interaction").hidden);
-        check("selected node shows retained activity",
-          doc().getElementById("node-activity").textContent.includes("planner") ||
-          doc().getElementById("node-activity").textContent.length > 0);
-        selectNode("placeholder-merge");
-        check("future placeholder is inspectable but not actionable",
-          doc().getElementById("node-detail-title").textContent.includes("MERGE") &&
-          !doc().querySelector("#next-button"));
-        click("return-current");
-        check("return restores the current view", doc().getElementById("history-banner").hidden);
-        check("current agent node still hides chat controls",
-          doc().getElementById("interaction").hidden);
-      },
-
-      async node_interaction_planner() {
-        await ready();
-        check("current planner shows the interaction area",
-          !doc().getElementById("interaction").hidden);
-        check("planner chat log is present",
-          doc().getElementById("chat-send").offsetParent !== null);
-        check("planner save visible", doc().getElementById("chat-save").offsetParent !== null);
-      },
-
-      async watch_zero() {
-        await ready();
-        const preview = doc().getElementById("watch-preview");
-        check("zero-line watch shows an explicit empty state",
-          preview.textContent.includes("No watch output yet"));
-        check("zero-line preview has one row",
-          preview.querySelectorAll(".watch-line").length === 1);
-        check("zero-line preview has no truncation",
-          !preview.textContent.includes("truncated"));
-      },
-
-      async watch_five() {
-        await ready();
-        const preview = doc().getElementById("watch-preview");
-        check("five-line watch shows five rows",
-          preview.querySelectorAll(".watch-line").length === 5);
-        check("five-line watch has no truncation",
-          !preview.textContent.includes("truncated"));
-        check("five-line watch keeps the full fifth line",
-          preview.textContent.includes("watch-line-5"));
-        check("full output is available",
-          doc().getElementById("status-text").textContent.includes("watch-line-5"));
-      },
-
-      async watch_seven() {
-        await ready();
-        const preview = doc().getElementById("watch-preview");
-        check("long watch preview is capped at five rows",
-          preview.querySelectorAll(".watch-line").length === 5);
-        check("truncation marker is within the limit",
-          preview.querySelector(".truncation") !== null);
-        check("truncation marker names the hidden count",
-          preview.textContent.includes("showing 4 of 7"));
-        check("full output retains the seventh line",
-          doc().getElementById("status-text").textContent.includes("watch-line-7"));
-      },
-
-      async elapsed_running() {
-        await ready();
-        testState().setNow("2026-11-16T00:02:05+00:00");
-        await testState().refreshStatus();
-        check("running elapsed derives from UTC start",
-          nodeCard("stage-prepare-1").textContent.includes("Elapsed: 2m 5s"));
-        check("completed elapsed is frozen",
-          nodeCard("attempt-review-a1").textContent.includes("Elapsed: 1m 0s"));
-        selectNode("stage-plan");
-        check("planner shows timestamps without elapsed",
-          nodeCard("stage-plan").textContent.includes("Planner timestamps only") &&
-          !nodeCard("stage-plan").textContent.includes("Elapsed:"));
-        check("missing start shows unavailable",
-          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
-            state: "running", started_at: null }) === "elapsed unavailable");
-        check("terminal node without completion shows unavailable",
-          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
-            state: "complete", started_at: "2026-11-16T00:00:00+00:00",
-            completed_at: null }) === "elapsed unavailable");
-        check("negative duration is never shown",
-          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
-            state: "complete", started_at: "2026-11-16T00:02:00+00:00",
-            completed_at: "2026-11-16T00:01:00+00:00" }) === "elapsed unavailable");
       },
 
       async settings_archive_global() {

@@ -60,42 +60,44 @@
           <span id="development-status" class="status-label" role="status"
                 aria-label="Development status">No status yet</span>
         </div>
-        <div id="timeline-wrap">
-          <h2>Timeline</h2>
-          <ol id="timeline" class="timeline-graph" aria-label="Actual stage and attempt graph"></ol>
-          <p id="timeline-note">Top-to-bottom causal graph. Colours also carry text labels; select a node to inspect it.</p>
+
+        <div id="workspace">
+          <section id="timeline-wrap" aria-labelledby="timeline-heading">
+            <h2 id="timeline-heading">Timeline</h2>
+            <div id="timeline-scroll" tabindex="0" role="region" aria-label="Causal timeline, scrolls independently">
+              <div id="timeline-canvas">
+                <svg id="timeline-edges" aria-hidden="true" focusable="false"></svg>
+                <ol id="timeline" class="timeline-graph" aria-label="Actual stage and attempt graph"></ol>
+              </div>
+            </div>
+            <p id="timeline-note">Connected top-to-bottom causal graph. Parallel branches sit side by side; joins converge below. Colours also carry text labels; select a node to inspect it.</p>
+          </section>
+
+          <section id="node-detail" aria-live="polite">
+            <h2 id="node-detail-title">Node activity</h2>
+            <p id="node-detail-meta"></p>
+            <div id="node-activity"></div>
+            <div id="node-output"></div>
+            <div id="interaction" hidden>
+              <h2 id="interaction-title">Interaction</h2>
+              <div id="chat-log" aria-live="polite"></div>
+              <textarea id="chat-input" rows="4" placeholder="Write an answer or testing feedback…"></textarea>
+              <div class="button-row">
+                <button id="chat-save" type="button">Save</button>
+                <button id="chat-send" type="button">Send</button>
+                <button id="approval-button" type="button">Approve</button>
+              </div>
+              <p id="save-notice" role="status" hidden>Saved. The planner will be asked to reread this answer. Saving does not approve execution.</p>
+              <p id="delivery-state" role="status"></p>
+            </div>
+          </section>
         </div>
-        <div id="node-detail" aria-live="polite">
-          <h2 id="node-detail-title">Node activity</h2>
-          <p id="node-detail-meta"></p>
-          <div id="node-activity"></div>
-          <div id="node-output"></div>
-        </div>
-        <div id="status-panel">
-          <h2>Status</h2>
-          <button id="refresh-toggle" type="button" aria-pressed="false">Start refresh</button>
-          <div id="watch-preview" class="watch-preview" aria-live="polite"></div>
-          <details id="watch-full">
-            <summary>Full orch watch output</summary>
-            <pre id="status-text"></pre>
-          </details>
-        </div>
+
         <div id="history-banner" hidden>
           <span id="history-label">Viewing historical stage</span>
           <button id="return-current" type="button">Return to current node</button>
         </div>
-        <div id="interaction" hidden>
-          <h2 id="interaction-title">Interaction</h2>
-          <div id="chat-log" aria-live="polite"></div>
-          <textarea id="chat-input" rows="4" placeholder="Write an answer or testing feedback…"></textarea>
-          <div class="button-row">
-            <button id="chat-save" type="button">Save</button>
-            <button id="chat-send" type="button">Send</button>
-            <button id="approval-button" type="button">Approve</button>
-          </div>
-          <p id="save-notice" role="status" hidden>Saved. The planner will be asked to reread this answer. Saving does not approve execution.</p>
-          <p id="delivery-state" role="status"></p>
-        </div>
+
         <div id="plan-panel">
           <h2>Approved plan</h2>
           <button id="show-plan" type="button">Show approved plan</button>
@@ -108,6 +110,28 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <section id="status-panel" class="collapsed" aria-labelledby="status-toggle">
+    <button id="status-toggle" type="button" aria-expanded="false" aria-controls="status-body">
+      <span class="status-toggle-label">Status</span>
+      <span id="status-headline" class="status-toggle-hint">Collapsed; open to inspect the watch table</span>
+    </button>
+    <div id="status-body">
+      <div class="status-toolbar">
+        <button id="refresh-toggle" type="button" aria-pressed="false">Start refresh</button>
+        <span id="watch-observation" class="status-hint">Observation updates every second while refresh is on.</span>
+      </div>
+      <div id="watch-preview" aria-live="polite"></div>
+      <details id="watch-full">
+        <summary>Full orch watch output</summary>
+        <pre id="status-text"></pre>
+      </details>
+    </div>
+  </section>
+
+  <div id="output-overlay" role="dialog" aria-label="Complete watch output" hidden>
+    <pre id="output-overlay-text"></pre>
   </div>
 
   <div id="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-heading" hidden>
