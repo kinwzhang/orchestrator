@@ -144,6 +144,31 @@ def gateway_v1_graph_cases(gateway_v1_cases):
             for role, case_id in GATEWAY_GRAPH_CASES.items()}
 
 
+GATEWAY_WATCH_CASES = {
+    "legacy": "status_get_legacy",
+    "empty_output": "status_get_watch_empty",
+    "five_lines": "status_get_watch_five_lines",
+    "over_five_lines": "status_get_watch_over_five_lines",
+}
+
+
+@pytest.fixture(scope="session")
+def gateway_v1_watch_cases(gateway_v1_cases):
+    """Immutable {role: status.get golden case} structured watch snapshots.
+
+    Roles are ``legacy`` (no snapshot, labelled unavailable), ``empty_output``
+    (zero preview lines), ``five_lines`` (exactly the preview limit) and
+    ``over_five_lines`` (complete output retained before interface truncation).
+    Consumers read these shared rows instead of inventing watch examples.
+    """
+    missing = [case_id for case_id in GATEWAY_WATCH_CASES.values()
+               if case_id not in gateway_v1_cases]
+    if missing:  # pragma: no cover - fixture corruption
+        raise AssertionError(f"Missing gateway watch cases: {missing}")
+    return {role: gateway_v1_cases[case_id]
+            for role, case_id in GATEWAY_WATCH_CASES.items()}
+
+
 
 @dataclass(frozen=True)
 class FakeCliHandle:

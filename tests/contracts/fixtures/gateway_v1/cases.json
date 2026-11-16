@@ -2049,6 +2049,360 @@
       "version": 1
     }
   },
+  "status_get_watch_empty": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "24902180-1b3e-55f8-8e64-49081967ce05",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "24902180-1b3e-55f8-8e64-49081967ce05",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_snapshot": {
+          "columns": [
+            "Agent",
+            "Status",
+            "Attempt",
+            "Provider",
+            "Model",
+            "Elapsed",
+            "Last activity (local)",
+            "Checks",
+            "Output"
+          ],
+          "rows": [
+            {
+              "attempt_id": "a1",
+              "cells": [
+                "planner",
+                "done",
+                "a1",
+                "codex",
+                "provider/model",
+                "12.5s",
+                "2026-11-16 09:00:00 +08:00",
+                "ok",
+                ""
+              ],
+              "logical_id": "planner"
+            }
+          ]
+        },
+        "watch_text": "Agent   Status  Attempt  Output\nplanner done    a1       \n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_watch_five_lines": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "312e4ff2-40c0-578e-a11f-9f10a1c2f72e",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "312e4ff2-40c0-578e-a11f-9f10a1c2f72e",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_snapshot": {
+          "columns": [
+            "Agent",
+            "Status",
+            "Attempt",
+            "Provider",
+            "Model",
+            "Elapsed",
+            "Last activity (local)",
+            "Checks",
+            "Output"
+          ],
+          "rows": [
+            {
+              "attempt_id": "a1",
+              "cells": [
+                "w01",
+                "done",
+                "a1",
+                "codex",
+                "provider/model",
+                "12.5s",
+                "2026-11-16 09:00:00 +08:00",
+                "ok",
+                "working line 1\nworking line 2\nworking line 3\nworking line 4\nworking line 5"
+              ],
+              "logical_id": "w01"
+            }
+          ]
+        },
+        "watch_text": "Agent  Status  Attempt  Output\nw01    done    a1       working line 1\n                              working line 2\n                              working line 3\n                              working line 4\n                              working line 5\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_watch_over_five_lines": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "f9758d54-fcb5-5a8b-a772-58017f543485",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "f9758d54-fcb5-5a8b-a772-58017f543485",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_snapshot": {
+          "columns": [
+            "Agent",
+            "Status",
+            "Attempt",
+            "Provider",
+            "Model",
+            "Elapsed",
+            "Last activity (local)",
+            "Checks",
+            "Output"
+          ],
+          "rows": [
+            {
+              "attempt_id": "a1",
+              "cells": [
+                "w01",
+                "done",
+                "a1",
+                "codex",
+                "provider/model",
+                "12.5s",
+                "2026-11-16 09:00:00 +08:00",
+                "pass",
+                "trace line 1\ntrace line 2\ntrace line 3\ntrace line 4\ntrace line 5\ntrace line 6\ntrace line 7\ntrace line 8"
+              ],
+              "logical_id": "w01"
+            },
+            {
+              "attempt_id": null,
+              "cells": [
+                "planner",
+                "idle",
+                "—",
+                "codex",
+                "provider/model",
+                "12.5s",
+                "2026-11-16 09:00:00 +08:00",
+                "ok",
+                ""
+              ],
+              "logical_id": "planner"
+            }
+          ]
+        },
+        "watch_text": "Agent    Status  Attempt  Output\nw01      done    a1       trace line 1\n                                trace line 2\n                                trace line 3\n                                trace line 4\n                                trace line 5\n                                trace line 6\n                                trace line 7\n                                trace line 8\nplanner  idle    —\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
   "workflow_action_success": {
     "exit_status": 0,
     "request": {
