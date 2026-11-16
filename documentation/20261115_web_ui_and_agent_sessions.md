@@ -1,0 +1,138 @@
+# Web UI and interactive agent sessions
+
+This guide describes the local Fedora browser interface and the interactive agent
+session bridge delivered in round three. It explains operator-visible behaviour and
+the boundaries between the interface, the conversation broker and the workflow
+authority. It deliberately contains no source excerpts, signatures or schemas; the
+plan package and code review carry technical detail.
+
+## What the interface is for
+
+The interface is a loopback-only browser client for the same orch workflow that the
+command line drives. It is not a second lifecycle and does not hold workflow state of
+its own. Every lifecycle action, configuration change, question-and-answer write and
+file mutation is expressed as a fixed orch gateway request. The browser never edits
+state directly, never runs a shell and never chooses its own executable.
+
+The command line remains fully supported. The interface is an additional control
+surface, not a replacement. A UI process that closes or crashes leaves the recorded
+run, its evidence and its agent sessions accessible from the command line.
+
+## Layout and interaction model
+
+The application header stays pinned at the top and exposes Settings on the right. The
+project panel on the left groups developments as New, In Progress and Finished, and
+can be collapsed or resized. A development opens in its own tab inside the single
+browser page; several developments may be open independently without sharing process
+or accounting state.
+
+New Development uses the native Fedora picker for the project folder and the
+requirement Markdown, then offers Start planning Q&A. It does not substitute a browser
+directory tree or file upload for the native picker.
+
+Within a development, the timeline shows actual stage visits, attempts, retries,
+failures and interruptions. Future placeholders are grey, completed work is green,
+active work is blue, failed or interrupted work is orange and human-action gates are
+red. Every node also states its condition in text, so colour is never the only signal.
+Selecting an earlier node pins that historical view; a Return action resumes the
+current stage and refresh never silently follows history.
+
+The status area shows the orch status text. Refresh is off by default, runs every
+second when started, and only observes status. The Next button issues exactly one
+normal orch next action and never approves or accepts on the operator's behalf.
+
+## Questions, editing and approval
+
+The interaction area keeps only the last five user prompts and direct assistant
+replies for display. Intermediate tool activity is transient, and hidden reasoning is
+never shown or stored. The canonical question-and-answer record remains a separate,
+fully retained product record.
+
+Save persists the edited text through the shared answer path and requests a visible
+reread notice in the chatbox. Send records and delivers the raw text once. The
+interface distinguishes saved, submitted and consumed states, and Save never grants
+approval. When an agent is busy, an additional message is parked and reported as saved
+rather than consumed; the interface does not promise simultaneous turns.
+
+Planner Approve finalizes the planning interaction after gap closure. The button then
+becomes Exit Interaction, which requests final writes and a real exit. A request is
+not proof of exit: only a terminal session state proves that the interaction ended. A
+failed exit remains honestly active or interrupted. Execution approval remains a
+separate orch command.
+
+## Settings and model discovery
+
+Settings opens in display mode and requires Edit before changes. Model choices come
+from the installed adapters' own catalogs, never from a hardcoded list. Codex catalog
+discovery uses its structured local app-server protocol; OpenCode uses its model
+listing command. When discovery or a required capability is unavailable, a popup
+explains the problem, dependent planning is blocked and no silent fallback model is
+chosen. Settings changes apply to future agent summons only, leave a running attempt
+unchanged and require approval again through the existing approval-hash rules.
+
+The archive destination is chosen with the native directory picker. It is an external
+host path, not a path inside the delivered project.
+
+## Agent sessions and the independent broker
+
+Interactive sessions are owned by a separate local broker process, not by the browser
+or the server that serves pages. Conversations, adapter session identities, retained
+exchanges and the event log are durable. A second command-line client can attach to
+the same conversation, inspect retained history and request exit while the browser is
+closed. A broker that is unavailable is reported as such; saved answers are not lost.
+
+Supported live transports are structured: Codex JSON events with exact session resume
+and OpenCode JSON run output with exact session selection. The bridge never scrapes a
+terminal, never uses the most recent session for an unrelated run, and never fabricates
+continuity. If an exact resume is truly unsupported, a new tracked session is started
+only with retained records supplied, and the interface records that fallback plainly.
+Unsupported adapter versions produce explicit capability errors rather than guessed
+protocol support.
+
+The broker records process identity, supports cancellation of its owned turn process
+group and redacts recognizable credentials before persistence. Configured environment
+secret values must also be supplied to the broker launch by the integrating workflow;
+pattern-based redaction alone is not a complete secret-detection claim.
+
+## Markdown presentation and local safety
+
+Markdown documents are presented through a parser with raw HTML disabled. Text,
+code fences and tables render as safe DOM content, code is shown literally, and only
+ordinary web links and local anchors remain active. Images and executable, file or
+data links are never activated. Markdown rendering is presentation only and cannot
+change workflow state.
+
+The server is a custom loopback handler. It binds loopback addresses only, checks its
+local token and strict host and origin expectations on both gateway routes, limits
+request size, sends no-store responses and serves a fixed asset whitelist rather than a
+directory tree. There is no elevation, no arbitrary shell endpoint and no general
+remote hosting claim. The client and broker separation is intended to allow a later
+approved LAN design, but this round serves loopback only.
+
+Streaming uses incremental JSON records over an HTTP response and a browser streaming
+reader, not WebSockets or server-sent events. A gap in retained history is shown as a
+gap and replay covers only retained replies; lost transient activity is never
+reconstructed. Disconnecting cancels only the subscription child, not the broker, the
+agent or the run.
+
+## Prerequisites and evidence
+
+The UI requires a Fedora desktop session with the Zenity picker installed; headless
+tests cannot prove native dialog usability, so a separate operator desktop smoke check
+is required. Browser tests require an installed Chrome or Chromium and run real
+interface modules in headless Chrome with explicit DOM assertions. Missing browser or
+picker support is recorded as an unavailable host prerequisite, never as a passing
+verification.
+
+Automated evidence covers structured transport capability probing, adapter-backed
+model catalogs, exact resume, fallback-with-retained-records, busy parking, credential
+redaction, retained exchange limits, real exit acknowledgment, native picker argument
+and cancellation behaviour, loopback token and origin rejection, gateway proxying and
+error mapping, safe Markdown rendering, and real Chrome DOM scenarios for the shell,
+timeline, refresh, history, new development, chat save and send, settings discovery
+and capability-failure blocking. Tests use stub adapters and golden gateway fixtures;
+no live or paid model call is made.
+
+No Windows UI verification is claimed from Fedora. Native desktop picker usability and
+the visual appearance of the page remain operator acceptance evidence rather than
+automated proof.

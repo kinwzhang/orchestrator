@@ -128,6 +128,66 @@ def launch_viewer(slug: str, executable: str = "orch", data_dir: Path | None = N
         return HelperResult(False, f"Viewer unavailable: {exc}; run {display}")
 
 
+def pick_path(
+    kind: str,
+    initial_path: str | Path | None = None,
+    *,
+    executable: str = "zenity",
+    runner=None,
+):
+    """Run the native Zenity picker and return the shared I9.3 picker shape.
+
+    Only argv is used. Cancellation (exit status 1) is a successful observation;
+    any other non-zero status or an unusable selection is a capability failure.
+    No browser file upload, tkinter fallback or arbitrary shell endpoint exists.
+    """
+    from orch.contracts import GatewayPickerResult
+
+    if kind not in {"project_directory", "requirement_markdown", "archive_directory"}:
+        raise LaunchError(f"Unsupported picker kind: {kind!r}")
+    try:
+        zenity = resolve_executable(executable)
+    except LaunchError as exc:
+        raise LaunchError(
+            "Native file picker unavailable: install Fedora zenity and run inside a "
+            "desktop display session") from exc
+    argv = [str(zenity), "--file-selection"]
+    if kind in {"project_directory", "archive_directory"}:
+        argv += ["--directory"]
+        argv += ["--title", "Select project directory" if kind == "project_directory"
+                 else "Select archive directory"]
+    else:
+        argv += ["--title", "Select requirement Markdown"]
+        argv += ["--file-filter=Markdown | *.md"]
+    if initial_path is not None:
+        argv += [f"--filename={Path(initial_path)}"]
+    execute = runner or subprocess.run
+    try:
+        result = execute(argv, capture_output=True, text=True, encoding="utf-8",
+                         timeout=300, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise LaunchError(f"Native file picker failed: {exc}") from exc
+    if result.returncode == 1:
+        return GatewayPickerResult(cancelled=True, path=None)
+    if result.returncode != 0:
+        raise LaunchError(
+            f"Native file picker failed with exit status {result.returncode}")
+    selected = (result.stdout or "").strip()
+    if not selected:
+        raise LaunchError("Native file picker returned no path")
+    path = Path(selected)
+    if not path.is_absolute():
+        raise LaunchError("Native file picker must return an absolute host path")
+    if not path.exists():
+        raise LaunchError("Native file picker returned a path that does not exist")
+    if kind in {"project_directory", "archive_directory"} and not path.is_dir():
+        raise LaunchError("Native file picker must select a directory")
+    if kind == "requirement_markdown" and (
+            not path.is_file() or path.suffix.lower() != ".md"):
+        raise LaunchError("Native file picker must select a Markdown file")
+    return GatewayPickerResult(cancelled=False, path=str(path))
+
+
 def notify(title: str, message: str, webhook_url: str | None = None) -> HelperResult:
     """Send only an already-redacted summary. Never include webhook URLs in errors."""
     try:

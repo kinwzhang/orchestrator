@@ -1,0 +1,157 @@
+"""Loopback UI server safety, proxy and presentation tests."""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+import uuid
+
+import pytest
+
+from orch.ui import create_server
+from orch.ui.markdown import render_markdown
+
+
+def post(harness, path, payload, *, token=True, origin=None):
+    request = urllib.request.Request(
+        harness.base_url + path,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            **({"X-Orch-Token": harness.token} if token else {}),
+            **({"Origin": origin} if origin else {}),
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
+def gateway_body(operation, params=None, run_id="run-1", revision="run:run-1:7"):
+    return {
+        "version": 1,
+        "request_id": str(uuid.uuid4()),
+        "operation": operation,
+        "run_id": run_id,
+        "expected_revision": revision,
+        "params": params or {},
+    }
+
+
+def test_only_loopback_serving_is_supported(tmp_path):
+    with pytest.raises(ValueError):
+        create_server(data_dir=tmp_path, host="0.0.0.0")
+    with pytest.raises(ValueError):
+        create_server(data_dir=tmp_path, host="192.168.1.10")
+
+
+def test_static_page_carries_token_never_in_url(ui_server):
+    with urllib.request.urlopen(ui_server.base_url + "/", timeout=10) as response:
+        page = response.read().decode("utf-8")
+        assert response.headers["Cache-Control"] == "no-store"
+        assert "default-src 'self'" in response.headers["Content-Security-Policy"]
+    assert ui_server.token in page
+    assert page.count('meta name="orch-token"') == 1
+    assert "?token" not in page
+
+
+def test_missing_or_foreign_caller_is_rejected(ui_server):
+    body = gateway_body("development.list", run_id=None, revision=None)
+    assert post(ui_server, "/api/request", body, token=False)[0] == 403
+    assert post(ui_server, "/api/request", body, origin="https://evil.example")[0] == 403
+
+
+def test_request_proxy_returns_exact_gateway_response(ui_server):
+    body = gateway_body("status.get", run_id="run-1", revision=None)
+    status, payload = post(ui_server, "/api/request", body)
+    assert status == 200
+    value = json.loads(payload)
+    assert value["request_id"] == body["request_id"]
+    assert value["operation"] == "status.get"
+    assert value["result"]["run"]["id"] == "run-1"
+    logged = ui_server.request_log()
+    assert logged[-1] == body
+
+
+def test_capability_failure_maps_to_service_unavailable(ui_server, monkeypatch):
+    monkeypatch.setenv("ORCH_FAKE_FAIL_OPERATION", "models.catalog")
+    body = gateway_body("models.catalog", {"adapter": "codex"}, run_id=None, revision=None)
+    status, payload = post(ui_server, "/api/request", body)
+    assert status == 503
+    value = json.loads(payload)
+    assert value["error"]["code"] == "capability_unavailable"
+
+
+def test_oversized_request_is_refused(ui_server):
+    body = gateway_body("status.get", run_id="run-1", revision=None)
+    body["params"] = {"padding": "x" * (1024 * 1024 + 10)}
+    status, _ = post(ui_server, "/api/request", body)
+    assert status == 413
+
+
+def test_events_stream_is_ndjson_with_open_frame(ui_server):
+    body = gateway_body("events.subscribe", {"source": "journal", "conversation_id": None,
+                                             "after": None}, revision=None)
+    request = urllib.request.Request(
+        ui_server.base_url + "/api/events",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "X-Orch-Token": ui_server.token},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=10) as response:
+        assert response.status == 200
+        assert response.headers["Content-Type"].startswith("application/x-ndjson")
+        lines = [json.loads(line) for line in response.read().decode("utf-8").splitlines() if line]
+    assert lines[0]["kind"] == "open"
+    assert lines[-1]["kind"] == "end"
+    assert any(line["kind"] == "heartbeat" for line in lines)
+
+
+def test_markdown_endpoint_escapes_raw_html_and_active_links(ui_server):
+    text = "# Title\n\n<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[bad](javascript:alert(1))"
+    status, payload = post(ui_server, "/api/markdown", {"text": text})
+    assert status == 200
+    rendered = json.loads(payload)["html"]
+    assert "<script>" not in rendered
+    assert "<img" not in rendered
+    assert '<a href="javascript' not in rendered
+    assert "&lt;script&gt;" in rendered
+
+
+def test_markdown_renders_tables_and_code_as_literal_text():
+    rendered = render_markdown(
+        "| a | b |\n|---|---|\n| 1 | 2 |\n\n```\n<b>literal</b>\n```\n\n"
+        "[ok](https://example.com)\n")
+    assert "<table>" in rendered and "<td>1</td>" in rendered
+    assert "&lt;b&gt;literal&lt;/b&gt;" in rendered
+    assert '<a href="https://example.com"' in rendered
+
+
+def test_ui_factory_accepts_shared_fake_cli_prefix(tmp_path, gateway_fake_cli):
+    from orch.ui import create_server
+
+    handle = gateway_fake_cli("development_list_success")
+    server = create_server(data_dir=tmp_path / "data", port=0,
+                           cli_argv_prefix=handle.argv_prefix)
+    import threading
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address[:2]
+        harness = type("Harness", (), {
+            "base_url": f"http://{host}:{port}", "token": server.token})()
+        body = gateway_body("development.list", run_id=None, revision=None)
+        status, payload = post(harness, "/api/request", body)
+        assert status == 200
+        value = json.loads(payload)
+        assert value["operation"] == "development.list"
+        assert value["result"]["developments"][0]["id"] == "run-1"
+        assert handle.request_log.is_file()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
