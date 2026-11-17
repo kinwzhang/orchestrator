@@ -830,7 +830,8 @@ def _require_revision(request, current: str) -> None:
         return
     expected = request.expected_revision
     if request.operation in {"status.get", "conversation.attach", "conversation.history",
-                             "files.read", "audit.get", "cleanup.preview", "settings.get"}:
+                             "files.read", "node.output.read", "audit.get",
+                             "cleanup.preview", "settings.get"}:
         if expected is not None:
             raise GatewayFault("validation", "invalid_request",
                                f"{request.operation} is a read and requires expected_revision null")
@@ -881,14 +882,14 @@ def _dispatch_operation(store: StateStore, request, entry, feature, state, resol
             closure = _closure(store, item["run_id"])
             developments.append(_status_with_watch(store, gateway_status(
                 run_state, events=store.events(item["run_id"]), feature=run_feature,
-                closure=closure)).run.model_dump(mode="json"))
+                closure=closure, plan=Path(item["plan"]))).run.model_dump(mode="json"))
         # The listing carries the observed registry authority so the browser can
         # issue a revision-checked creation without inventing a token.
         return {"developments": developments}, _registry_revision(store)
     if operation == "development.create":
         return _gateway_development_create(store, params)
     if operation == "status.get":
-        return _gateway_status_of(store, state, feature), None
+        return _gateway_status_of(store, state, feature, entry), None
     if operation == "workflow.action":
         return _gateway_workflow_action(store, request, entry, feature, state, resolution)
     if operation == "conversation.start":
@@ -927,6 +928,8 @@ def _dispatch_operation(store: StateStore, request, entry, feature, state, resol
         return {"cancelled": result.cancelled, "path": result.path}, None
     if operation == "files.read":
         return _gateway_files_read(entry, params), None
+    if operation == "node.output.read":
+        return _gateway_node_output_read(store, entry, state, params), None
     if operation == "files.save":
         return _gateway_files_save(store, entry, feature, state, params), None
     if operation == "audit.get":
@@ -957,7 +960,7 @@ def _dispatch_operation(store: StateStore, request, entry, feature, state, resol
                               reason=params.reason, operator=params.operator)
         store.event(state.run_id, "audit_decided", audit=audit.audit_id,
                     action=params.action, operator=params.operator)
-        status = _gateway_status_of(store, state, feature)
+        status = _gateway_status_of(store, state, feature, entry)
         return {"decision": _gateway_ref(store.run_dir(state.run_id) / "audit-decision.json"),
                 "status": status}, None
     if operation == "integration.verify":
@@ -1011,7 +1014,7 @@ def _status_with_watch(store: StateStore, status):
     })
 
 
-def _gateway_status_of(store, state, feature):
+def _gateway_status_of(store, state, feature, entry=None):
     from orch.accounting_audit import load_audit
     from orch.reporting import gateway_status
     try:
@@ -1019,7 +1022,8 @@ def _gateway_status_of(store, state, feature):
     except ContractError:
         audit = None
     status = gateway_status(state, events=store.events(state.run_id), feature=feature,
-                            closure=_closure(store, state.run_id), audit=audit)
+                            closure=_closure(store, state.run_id), audit=audit,
+                            plan=Path(entry["plan"]) if entry else None)
     return _status_with_watch(store, status).model_dump(mode="json")
 
 
@@ -1053,7 +1057,8 @@ def _gateway_development_create(store: StateStore, params) -> tuple[dict, str]:
     new_entry = json.loads(registry_path(store, params.slug).read_text(encoding="utf-8"))
     feature, _ = read_markdown(Path(new_entry["plan"]) / "feature.md", FeatureSpec)
     status = _status_with_watch(store, gateway_status(
-        state, events=store.events(state.run_id), feature=feature, closure=closure))
+        state, events=store.events(state.run_id), feature=feature, closure=closure,
+        plan=Path(new_entry["plan"])))
     return {"run": status.run.model_dump(mode="json")}, _registry_revision(store)
 
 
@@ -1559,7 +1564,57 @@ def _gateway_archive_set(store, entry, feature, state, resolution, params):
     return _gateway_settings(store, entry, feature, state, new_resolution, params)
 
 
+# One bounded document observation. Durable evidence is never streamed without
+# a limit, and the hash always comes from the exact bytes that were read.
+_MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
+
+
+def _document_bytes(path: Path) -> bytes:
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise GatewayFault("validation", "invalid_request",
+                           f"Missing document: {path}") from exc
+    if size > _MAX_DOCUMENT_BYTES:
+        raise GatewayFault("validation", "invalid_request",
+                           f"Document exceeds the {_MAX_DOCUMENT_BYTES} byte read limit")
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise GatewayFault("validation", "invalid_request",
+                           f"Cannot read document: {path}") from exc
+
+
+def _decoded_document(raw: bytes, path: Path) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise GatewayFault("validation", "invalid_request",
+                           f"Document is not valid UTF-8: {path}") from exc
+
+
+def _canonical_plan(entry) -> Path:
+    """The registered canonical plan file, never a caller-chosen location.
+
+    Plan kind is an authority-bearing input: the registry entry names the run's
+    own plan folder, and only ``plan.md`` inside it is resolvable. Symlinks are
+    resolved so a later save cannot leave the registered file.
+    """
+    try:
+        root = Path(entry["plan"]).resolve()
+        path = (root / "plan.md").resolve()
+    except (OSError, RuntimeError) as exc:
+        raise GatewayFault("validation", "invalid_request",
+                           "The registered plan folder is unavailable") from exc
+    if not path.is_relative_to(root):
+        raise GatewayFault("validation", "invalid_request",
+                           "The canonical plan reference escapes its registered folder")
+    return path
+
+
 def _typed_file(entry, params) -> Path:
+    if params.kind == "plan":
+        return _canonical_plan(entry)
     path = Path(params.path).resolve()
     plan = Path(entry["plan"]).resolve()
     project = Path(entry["repo"]).resolve()
@@ -1574,11 +1629,72 @@ def _typed_file(entry, params) -> Path:
 
 
 def _gateway_files_read(entry, params):
+    import hashlib as _hashlib
+
     path = _typed_file(entry, params)
-    if not path.is_file():
-        raise GatewayFault("validation", "invalid_request", f"Missing document: {path}")
-    text = path.read_text(encoding="utf-8")
-    return {"document": _gateway_ref(path), "text": text, "editable": True}
+    raw = _document_bytes(path)
+    text = _decoded_document(raw, path)
+    document = {"path": str(path), "sha256": _hashlib.sha256(raw).hexdigest()}
+    return {"document": document, "text": text, "editable": True}
+
+
+def _gateway_node_output_read(store, entry, state, params):
+    """Read one recorded node output; never a caller-chosen run file.
+
+    The node is resolved from this run's authoritative evidence graph and the
+    requested reference must be the exact recorded output of that node's own
+    attempt. The resolved target must stay inside an authorised evidence root,
+    so a recorded symlink cannot escape into arbitrary files.
+    """
+    import hashlib as _hashlib
+
+    from orch.reporting import attempt_output_paths, gateway_nodes
+
+    events = store.events(state.run_id)
+    node = next((item for item in gateway_nodes(state, events)
+                 if item.id == params.node_id), None)
+    if node is None:
+        raise GatewayFault("validation", "invalid_request",
+                           f"Unknown node: {params.node_id}")
+    attempt_id = node.attempt_id
+    if not isinstance(attempt_id, str) or not attempt_id:
+        raise GatewayFault("validation", "invalid_request",
+                           "This node has no recorded attempt output")
+    try:
+        requested = Path(params.document.path).resolve()
+    except (OSError, RuntimeError) as exc:
+        raise GatewayFault("validation", "invalid_request",
+                           "The document reference is not resolvable") from exc
+    recorded = attempt_output_paths(state, events, attempt_id)
+    if not any(requested == path for path in recorded):
+        raise GatewayFault(
+            "validation", "invalid_request",
+            "The reference is not a recorded output of this run and node")
+    roots = [store.run_dir(state.run_id), Path(entry["plan"])]
+    allowed = False
+    for root in roots:
+        try:
+            resolved_root = root.resolve()
+        except (OSError, RuntimeError):
+            continue
+        if requested.is_relative_to(resolved_root):
+            allowed = True
+            break
+    if not allowed:
+        raise GatewayFault(
+            "validation", "invalid_request",
+            "The reference escapes the run's authorised evidence roots")
+    if requested.suffix.lower() != ".md":
+        raise GatewayFault("validation", "invalid_request",
+                           "Only recorded Markdown output is supported")
+    raw = _document_bytes(requested)
+    digest = _hashlib.sha256(raw).hexdigest()
+    if digest != params.document.sha256:
+        raise GatewayFault("conflict", "stale_document",
+                           "The recorded output changed after this reference was observed")
+    text = _decoded_document(raw, requested)
+    return {"document": {"path": str(requested), "sha256": digest},
+            "text": text, "editable": False}
 
 
 def _gateway_files_save(store, entry, feature, state, params):
@@ -2229,8 +2345,8 @@ def run_command(args):
                     audit = None
                 blocks.append(gateway_status(
                     state, events=store.events(entry["run_id"]), feature=feature,
-                    closure=_closure(store, entry["run_id"]), audit=audit).model_dump(
-                        mode="json"))
+                    closure=_closure(store, entry["run_id"]), audit=audit,
+                    plan=Path(entry["plan"])).model_dump(mode="json"))
             print(json.dumps(blocks[0] if args.slug and blocks else blocks,
                              ensure_ascii=False, indent=2))
             return 0
@@ -2267,7 +2383,8 @@ def run_command(args):
                 audit = None
             print(json.dumps(gateway_status(
                 state, events=store.events(entry["run_id"]), feature=feature,
-                closure=_closure(store, entry["run_id"]), audit=audit).model_dump(
+                closure=_closure(store, entry["run_id"]), audit=audit,
+                plan=Path(entry["plan"])).model_dump(
                     mode="json"), ensure_ascii=False, indent=2))
             return 0
         from orch.watch import watch

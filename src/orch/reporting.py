@@ -533,7 +533,42 @@ def _ordered_events(events: list[dict]) -> list[dict]:
     return sorted(events, key=key)
 
 
-def _attempt_output_refs(state: RunState, attempt_id: str, event: dict) -> list[dict]:
+def attempt_output_paths(state: RunState, events: list[dict],
+                         attempt_id: str) -> list[Path]:
+    """Recorded output targets of exactly this attempt, in stable order.
+
+    The dispatch intent is durable evidence written before the process starts;
+    the persisted worker row is consulted only when it still names the same
+    attempt identity. A path is returned whether or not the file still exists so
+    a later read can distinguish a removed document from an unrecorded one.
+    """
+    candidates: list[object] = []
+    for event in _ordered_events(events):
+        if (event.get("kind") == "dispatch_intent"
+                and event.get("attempt") == attempt_id):
+            candidates.append(event.get("output"))
+    for info in state.workers.values():
+        if info.get("attempt_id") == attempt_id:
+            candidates.append(info.get("output"))
+            break
+    paths: list[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        if not isinstance(candidate, str):
+            continue
+        try:
+            resolved = Path(candidate).resolve()
+        except (OSError, RuntimeError):
+            continue
+        key = str(resolved)
+        if key not in seen:
+            seen.add(key)
+            paths.append(resolved)
+    return paths
+
+
+def _attempt_output_refs(state: RunState, events: list[dict], attempt_id: str,
+                         event: dict) -> list[dict]:
     """Evidence bound to this exact attempt, never to a later replacement.
 
     The dispatch intent records the output path before the process starts; the
@@ -542,15 +577,10 @@ def _attempt_output_refs(state: RunState, attempt_id: str, event: dict) -> list[
     """
     import hashlib
 
-    candidates = [event.get("output")]
-    for info in state.workers.values():
-        if info.get("attempt_id") == attempt_id:
-            candidates.append(info.get("output"))
-            break
-    for candidate in candidates:
-        if not isinstance(candidate, str):
-            continue
-        path = Path(candidate)
+    paths = attempt_output_paths(state, events, attempt_id)
+    if not paths and isinstance(event.get("output"), str):
+        paths = [Path(event["output"])]
+    for path in paths:
         if not path.is_file():
             continue
         try:
@@ -667,7 +697,8 @@ def gateway_nodes(state: RunState, events: list[dict]) -> list:
             "previous_id": prior["id"] if prior is not None else None,
             "previous_state": prior["state"] if prior is not None else None,
             "previous_parent": prior["parent_id"] if prior is not None else None,
-            "output_refs": _attempt_output_refs(state, attempt_id, event),
+            "start_event_id": event.get("id"),
+            "output_refs": _attempt_output_refs(state, events, attempt_id, event),
         }
         if prior is None:
             attempt["predecessor_ids"] = ([active["id"]] if active is not None else [])
@@ -703,32 +734,85 @@ def gateway_nodes(state: RunState, events: list[dict]) -> list:
                             "kind": "stage"}) for visit in visits]
     nodes.extend(GatewayNode(**{
         key: value for key, value in attempt.items()
-        if key not in {"logical", "previous_id", "previous_state", "previous_parent"}
+        if key not in {"logical", "previous_id", "previous_state", "previous_parent",
+                       "start_event_id"}
     }) for attempt in attempts)
 
     attempt_by_attempt_id = {attempt["attempt_id"]: attempt for attempt in attempts}
+    visit_by_id = {visit["id"]: visit for visit in visits}
+
+    def _event_id(event: dict) -> int | None:
+        value = event.get("id")
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    def _visit_at(event: dict) -> dict | None:
+        """The evidenced stage visit active at this event, if it is known.
+
+        A visit is entered by a recorded transition event; only an event whose
+        ordinal falls inside that visit's interval is bound. A missing or
+        ambiguous interval stays unbound rather than being inferred from stage
+        labels or array adjacency.
+        """
+        event_id = _event_id(event)
+        if event_id is None:
+            return None
+        active = None
+        for visit in visits:
+            start = visit.get("start_event_id")
+            if not isinstance(start, int) or isinstance(start, bool):
+                continue
+            if start <= event_id:
+                active = visit
+        return active
+
+    def _bound_attempt(event: dict, *, by_agent: bool = False) -> dict | None:
+        """The exact attempt a failure event names, never merely the latest one.
+
+        ``attempt``/``attempt_id`` are explicit operation identities. A check
+        failure records only its worker identity, so for that event the latest
+        recorded attempt of the same worker node is the bound one; when no such
+        attempt exists the binding stays unknown.
+        """
+        related = attempt_by_attempt_id.get(event.get("attempt")) or (
+            attempt_by_attempt_id.get(event.get("attempt_id")))
+        if related is not None or not by_agent:
+            return related
+        logical = event.get("agent")
+        event_id = _event_id(event)
+        if not isinstance(logical, str) or event_id is None:
+            return None
+        candidates = [attempt for attempt in attempts
+                      if attempt["logical"] == logical
+                      and isinstance(attempt.get("start_event_id"), int)
+                      and not isinstance(attempt.get("start_event_id"), bool)
+                      and attempt["start_event_id"] <= event_id]
+        return candidates[-1] if candidates else None
+
+    failure_node_kinds = {"escalated", "worker_check_failed", "review_role_escalated"}
     for event in events:
         kind = event.get("kind")
-        if kind in _INTERRUPTION_KINDS:
-            related = attempt_by_attempt_id.get(event.get("attempt"))
-            nodes.append(GatewayNode(
-                id=f"interruption-{event.get('id')}",
-                parent_id=(related["parent_id"] if related else None),
-                visit_id=f"interruption-{event.get('id')}",
-                attempt_id=(event.get("attempt") if isinstance(event.get("attempt"), str)
-                            else None),
-                stage="INTERRUPTION", kind="interruption", state="interrupted",
-                started_at=_event_time(event), completed_at=_event_time(event),
-                predecessor_ids=[related["id"]] if related else []))
-        elif kind == "escalated":
-            related = attempt_by_attempt_id.get(event.get("attempt"))
-            nodes.append(GatewayNode(
-                id=f"failure-{event.get('id')}",
-                parent_id=(related["parent_id"] if related else None),
-                visit_id=f"failure-{event.get('id')}", attempt_id=None,
-                stage="FAILURE", kind="failure", state="failed",
-                started_at=_event_time(event), completed_at=_event_time(event),
-                predecessor_ids=[related["id"]] if related else []))
+        if kind not in _INTERRUPTION_KINDS | failure_node_kinds:
+            continue
+        if _event_id(event) is None:
+            continue
+        related = _bound_attempt(event, by_agent=(kind == "worker_check_failed"))
+        parent = visit_by_id.get(related["parent_id"]) if related else None
+        if parent is None:
+            parent = _visit_at(event)
+        predecessors = [related["id"]] if related is not None else (
+            [parent["id"]] if parent is not None else [])
+        node_id = (f"interruption-{_event_id(event)}" if kind in _INTERRUPTION_KINDS
+                   else f"failure-{_event_id(event)}")
+        nodes.append(GatewayNode(
+            id=node_id,
+            parent_id=parent["id"] if parent is not None else None,
+            visit_id=node_id,
+            attempt_id=(related["attempt_id"] if related is not None else None),
+            stage="INTERRUPTION" if kind in _INTERRUPTION_KINDS else "FAILURE",
+            kind="interruption" if kind in _INTERRUPTION_KINDS else "failure",
+            state="interrupted" if kind in _INTERRUPTION_KINDS else "failed",
+            started_at=_event_time(event), completed_at=_event_time(event),
+            predecessor_ids=predecessors))
     visited = {node.stage for node in nodes if node.kind == "stage"}
     for stage in _CANONICAL_STAGES:
         if stage in visited:
@@ -809,8 +893,34 @@ def gateway_actions(state: RunState) -> list:
     return actions
 
 
+def plan_observation(state: RunState, plan: Path | None) -> dict | None:
+    """The canonical plan document of this run and its recorded approval hash.
+
+    The document is the registered plan folder's own Markdown file, never the
+    project root, the launch directory or another development's plan. The
+    approval hash is read from the recorded approval inputs of this exact path
+    and is never replaced by the current content hash. Missing metadata stays
+    an honest absence instead of a fallback.
+    """
+    import hashlib
+
+    if plan is None:
+        return None
+    try:
+        path = (Path(plan) / "plan.md").resolve()
+        raw = path.read_bytes()
+    except (OSError, RuntimeError):
+        return None
+    digest = hashlib.sha256(raw).hexdigest()
+    approved = None
+    if state.approved_hashes:
+        approved = state.approved_hashes.get(str(path))
+    return {"document": {"path": str(path), "sha256": digest},
+            "approved_sha256": approved}
+
+
 def gateway_status(state: RunState, *, events: list[dict], feature=None, closure=None,
-                   audit=None) -> object:
+                   audit=None, plan: Path | None = None) -> object:
     from orch.contracts import GatewayRun, GatewayStatus
 
     events = events or []
@@ -852,6 +962,7 @@ def gateway_status(state: RunState, *, events: list[dict], feature=None, closure
         planner_sessions=gateway_planner_sessions(state, events),
         agent_activity=gateway_agent_activity(state, events),
         watch_text=f"{state.phase} / {state.stage}",
+        plan_document=plan_observation(state, plan),
     )
 
 

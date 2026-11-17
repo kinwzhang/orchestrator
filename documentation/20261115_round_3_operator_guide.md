@@ -228,6 +228,43 @@ An empty pass verdict still has accepted-result and completion evidence; it
 simply has no findings to apply, so no review-application row is expected and
 none is invented.
 
+## Authoritative plan and recorded-document reading
+
+Each development keeps one canonical plan document inside its own registered
+plan folder. The console reports that document with the hash actually observed
+and, separately, the approval hash recorded when the plan was approved. A match
+means the shown revision is the approved one; a difference means the current
+content is an unapproved draft; an absent approval identity is shown honestly
+as unavailable. The project root, the directory the command was launched from
+and another development's plan are never used as fallbacks. A project whose
+root contains a stray plan file therefore no longer produces a missing-document
+error, and two developments open their own plans independently.
+
+Reading or saving the plan kind resolves only that registered canonical file,
+including after symbolic-link resolution; a link that points outside the
+registered folder is refused. Saving still uses the hash returned by the read
+and still requires renewed approval when approved content changes.
+
+A selected historical node may offer its recorded Markdown output when that
+output was actually written for that node's own attempt. Opening it is
+read-only and never falls back to the latest attempt, a guessed filename or a
+different run. Missing, changed, unrecorded and out-of-root references are
+reported as distinct errors; a changed file is a stale-document conflict, and a
+symbolic link cannot be used to read arbitrary files. The general plan and Q&A
+file reading was not widened into a general run-file browser.
+
+## Failure ancestry and the shared timeline
+
+Failure and escalation markers are attached to evidence that already exists.
+A check failure binds to the worker attempt that was actually dispatched, and an
+escalation binds to the attempt it explicitly names or, when it names none, to
+the stage visit whose recorded transition was in effect. When no such binding
+was recorded, the relationship is left visibly unknown rather than inferred
+from list order or timestamps. New check-failure records also name their attempt
+and check identity so later projections do not need to guess. Viewing the
+timeline or opening a document is read-only and never changes the journal,
+counters or workflow position.
+
 ## Verification and platform evidence
 
 Automated verification for this delivery uses stub agents only. The focused
@@ -252,6 +289,15 @@ every-reopen retention auditing, retained-guide projection from the approved
 manifest, and a real subprocess check that the console announces its reachable
 loopback address before blocking and prints no success address when binding
 fails.
+
+The cycle-four repair adds real command-line and loopback HTTP journeys for the
+canonical plan reference and recorded node output. They cover a project root
+with no plan, decoy plan files in the project root and launch directory, two
+developments with different plans, approved-versus-draft revisions, observed-hash
+saves, stale saves, changed and removed outputs, a wrong run or node, an
+unrecorded path and a symbolic-link escape. Failure-ancestry tests cover a check
+failure bound to its attempt, an escalation bound to an explicit attempt, one
+bound to the active stage visit and a legacy case that stays unknown.
 
 Packaging verification also builds a wheel from the real project offline and
 checks that the delivered console files are present with their source content,
