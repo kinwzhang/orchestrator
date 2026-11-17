@@ -382,7 +382,9 @@ def test_shared_feedback_fixture_exposes_every_role(gateway_v1_feedback_cases):
         "current", "absent_answer", "unavailable", "legacy", "get_success",
         "get_empty", "save_first", "save_correction", "submit_accepted",
         "submit_unavailable", "stale_context", "invalid_context",
-        "stale_document", "input_busy"}
+        "stale_document", "input_busy", "status_external_change",
+        "status_legacy", "external_change", "missing_file", "no_history",
+        "legacy_get", "save_after_external_change"}
     for role, case in gateway_v1_feedback_cases.items():
         assert case["request"]["run_id"] == "run-1", role
 

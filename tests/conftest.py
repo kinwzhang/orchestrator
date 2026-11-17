@@ -229,10 +229,17 @@ GATEWAY_FEEDBACK_CASES = {
     "absent_answer": "status_get_feedback_absent_answer",
     "unavailable": "status_get_feedback_unavailable",
     "legacy": "status_get_legacy",
+    "status_external_change": "status_get_feedback_external_change",
+    "status_legacy": "status_get_feedback_legacy",
     "get_success": "feedback_get_success",
     "get_empty": "feedback_get_empty",
+    "external_change": "feedback_get_external_change",
+    "missing_file": "feedback_get_missing_file",
+    "no_history": "feedback_get_no_history",
+    "legacy_get": "feedback_get_legacy",
     "save_first": "feedback_save_first_version",
     "save_correction": "feedback_save_correction",
+    "save_after_external_change": "feedback_save_after_external_change",
     "submit_accepted": "feedback_submit_success",
     "submit_unavailable": "feedback_submit_conversation_unavailable",
     "stale_context": "feedback_stale_context",
@@ -246,13 +253,18 @@ GATEWAY_FEEDBACK_CASES = {
 def gateway_v1_feedback_cases(gateway_v1_cases):
     """Immutable {role: golden case} current human-test feedback examples.
 
-    Status roles are ``current`` (document and saved answer), ``absent_answer``
-    (document present, nothing saved yet), ``unavailable`` (explicitly no current
-    gate) and ``legacy`` (field absent entirely). Operation roles cover a read
-    with and without a document, first save, a correction, an accepted submit, a
-    submit without a usable conversation, a stale context, an unavailable
-    context, a stale document and a busy conversation. Consumers must never
-    invent a gate context or treat a historical NOTIFY visit as current.
+    Status roles are ``current`` (document, matching saved answer and version one),
+    ``absent_answer`` (document present, no durable version), ``unavailable``
+    (explicitly no current gate), ``legacy`` (projection absent entirely),
+    ``status_external_change`` (external bytes changed, answer suppressed, version
+    one retained) and ``status_legacy`` (a saved answer with no version metadata
+    field, which is unknown rather than version zero). Operation roles cover a
+    matching read, an empty read, an externally changed read, a removed file with
+    retained history, no history yet, a legacy read, first save, a correction, a
+    save after external change, an accepted submit, a submit without a usable
+    conversation, a stale context, an unavailable context, a stale document and a
+    busy conversation. Consumers must never invent a gate context or treat a
+    historical NOTIFY visit as current.
     """
     missing = [case_id for case_id in GATEWAY_FEEDBACK_CASES.values()
                if case_id not in gateway_v1_cases]

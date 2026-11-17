@@ -180,3 +180,35 @@ Resolving the real current gate, versioned feedback persistence and redaction,
 broker delivery and reconciliation, connector geometry, the visible feedback
 editor and all retest evidence remain other workstreams. Human acceptance is still
 pending.
+
+## R7 feedback recovery contract foundations (20261117)
+
+The operator's cycle-six retest recorded a not-passed result for connector routing
+and then a failed external-edit feedback recovery after an initial Save/Reload
+pass. This section records only verified shared-contract and fixture foundations
+delivered by the contracts workstream. It does not check those open items, does
+not claim connector routing, durable version storage, production gateway handlers,
+the browser draft/conflict experience or real broker delivery, and does not claim
+human acceptance.
+
+- The feedback read result and the optional status feedback projection now carry an
+  optional latest durable version for the exact context, defaulting to unknown for
+  older observations. It is reported independently of whether the saved answer
+  still matches the observed document bytes; an external edit reports the new bytes
+  and hash, withholds the mismatched answer and keeps the durable version visible.
+- A matching answer in a new observation must agree with the reported latest
+  version. A non-integer, zero or negative version is refused. Missing legacy
+  metadata is treated as unknown rather than as version zero or as permission to
+  erase history.
+- Shared golden examples cover a matching read, an externally changed read, a
+  removed file with surviving history, no history yet, a legacy observation that
+  omits the version field, a stale context and a save after an external change
+  using the newly observed hash and prior durable version. Status equivalents cover
+  the current matching projection, the external change and the legacy shape.
+- One role-named fixture and the fake command expose the same cases; the published
+  graph schema is generated from the same contracts as the golden cases.
+
+Durable version storage and redaction, production gateway recovery handlers,
+browser draft/base and explicit replace behaviour, send identity and delivery
+reconciliation, connector routing repairs and all retest evidence remain other
+workstreams. Send is still unconfirmed and human acceptance is still pending.

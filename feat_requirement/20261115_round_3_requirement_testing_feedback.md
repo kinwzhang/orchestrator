@@ -427,3 +427,120 @@ recording this feedback.
 
 Not passed. Acceptance remains pending. Recording this feedback does not execute
 `orch done`, approve execution, or claim that any reported error is fixed.
+
+## Round 3, Cycle 6 Feedback
+
+Recorded candidate for this cycle: `3a39e987273fa41900fea87e17a00e3cc92668c0`.
+The operator supplied the observation below during human retesting. It is a
+failed timeline retest; it is not a claim that every other feature failed, and it
+does not grant overall acceptance or permission to alter state or counters.
+
+### Raw operator wording (verbatim)
+
+1. The Timeline is chart is broker,
+
+### Clarification of the original observation
+
+The original wording above is retained verbatim. Intended meaning: the timeline
+chart's connector routing still looks broken and is difficult to follow.
+Candidate recorded for this run: 3a39e987273fa41900fea87e17a00e3cc92668c0. Confirm the serving UI process uses
+this delivered candidate. This is a failed timeline retest, not a claim that every
+other feature failed.
+
+Screenshot reference (external source, not embedded or delivered as a relative
+product asset): `testing-feedback-assets/20261117_cycle6_connector_detours.png`
+within the same external planning record. The screenshot is referenced here
+without claiming a product image copy.
+
+### Actual versus expected
+
+1. **Unnecessary detours between aligned nodes.** The screenshot shows vertically
+   aligned consecutive main-path cards, including the upper stage to REVIEW and
+   MERGE to NOTIFY, connected through long leftward U-shaped detours. For unobstructed
+   aligned nodes, expect a direct downward connector. Route around genuine obstacles
+   only; the existence of an obstacle-routing algorithm is not sufficient if its
+   output is visually confusing or needlessly indirect.
+2. **Connections disappear outside the visible graph region.** Lines from the
+   reviewers towards MERGE extend to the left edge of the scrolled viewport before
+   returning to incoming ports. It is difficult to tell whether they belong to
+   these nodes or distant history. The screenshot cannot prove permanent clipping,
+   but shows poor local traceability. Keep the REVIEW → code/docs reviewers → MERGE
+   fork/join understandable together at a practical zoom/viewport. If horizontal
+   scrolling is necessary, preserve correct canvas bounds and offer clear edge
+   tracing rather than silently clipping or implying unrelated junctions.
+3. **Direction and real endpoints must remain clear.** Preserve one visible
+   arrowhead per relationship, distinct arrival ports for the two MERGE inputs,
+   no node-body intersections, and unambiguous crossings versus real junctions.
+   Favor short, few-bend paths and compact fork/join routing while preserving the
+   actual causal graph. Do not drop legitimate edges, fabricate predecessors or
+   hide failures merely to simplify the picture.
+4. **Preserve previously agreed layout and navigation.** Keep the main spine in
+   the leftmost graph lane and other branches to its right, independent of current
+   horizontal scroll. Selection/detail loads/refresh must not recenter the graph
+   or reset its scroll. Verify graph-space lane positions, not just the screenshot's
+   current scroll position, before claiming the spine alignment regressed.
+
+### Improvement visible, separate controls still to test
+
+The current NOTIFY card now visibly says awaiting human testing and is highlighted.
+That is an improvement over showing this gate merely complete. The screenshot does
+not establish whether feedback Save, Reload or Send works. Their results remain
+Not tested until the operator exercises them; do not infer a pass from this note.
+The investigator card also remains visible as a separate recorded attempt.
+
+### Required regression and human retest
+
+- Use this actual local shape: upstream stage → REVIEW → two parallel reviewers →
+  MERGE → current NOTIFY, with the investigator branch retained from evidence.
+- Assert direct downward routing for clear aligned source/target rectangles; test
+  path length/bend quality as well as obstacle avoidance and arrow visibility.
+- Inspect real browser geometry at ordinary desktop and narrow widths, including
+  nonzero horizontal/vertical scroll, resize and auto-refresh. Ensure connectors
+  cannot be permanently clipped and source/target highlighting or an equivalent
+  inspectable affordance makes long unavoidable edges traceable.
+- Preserve previously passing node output, plan read, status preview and feedback
+  behavior; no new framework or graph semantics are requested by this feedback.
+
+### Pending UI feedback-path test
+
+This enriched text was saved externally to the canonical testing-feedback.md.
+Next the operator will test Reload feedback, then Send. Reload should visibly
+retrieve this Cycle 6 section and its complete text from the canonical record,
+refreshing the observed document hash/version rather than retaining an obsolete
+editor buffer. Do not silently discard an unsaved draft; offer explicit conflict/
+replacement handling. Save/Send must preserve earlier feedback and bind to the
+current run/candidate/cycle. Send should deliver the exact saved version once to
+the testing-feedback conversation and report actual delivery state. Neither Reload
+nor Save/Send should accept the delivery, approve execution, advance a stage or
+start repair workers. Record the actual Reload and Send results separately.
+
+Overall acceptance remains Not passed / pending operator decision. This enrichment
+records feedback only and does not authorize implementation or lifecycle changes.
+
+### Cycle 6 operator confirmation — Save and Reload
+
+Raw operator response: “save and reload worked as expected”.
+
+- Save feedback: Pass, per operator confirmation.
+- Reload feedback: Pass, per operator confirmation.
+- Send/delivery to planner: Not yet confirmed; no delivery or consumption claim.
+
+This confirmation supersedes the earlier Not tested labels for Save and Reload
+only. It does not establish concurrent-edit/crash recovery behavior, resolve the
+timeline routing findings or grant overall acceptance. Record Send separately.
+
+### Subsequent operator synchronization finding — 20261117
+
+Raw operator response (verbatim):
+
+> Save/Reload initially worked. After an external feedback-file edit, Save/Send returned stale_revision: feedback version is not the latest saved version. Reload did not clear the blockage. Investigate synchronization between file hash, context-local answer version, UI state and submission identity. Preserve the draft and history; add real gateway/browser regression coverage. Include the outstanding timeline-routing feedback. Do not dispatch implementation before renewed approval.
+
+Initial Save/Reload success remains historical. External-edit recovery failed; Send
+is not passed. No overall acceptance or dispatch authority follows.
+
+### Overall result for cycle 6
+
+Not passed. Initial Save and Reload worked as expected, then external-edit recovery
+failed and Send remains unconfirmed. Acceptance remains pending. Recording this
+feedback does not execute `orch done`, approve execution, or claim that any
+reported error is fixed.

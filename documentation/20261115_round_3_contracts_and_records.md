@@ -329,6 +329,37 @@ remain the workflow and interface workstreams' work. Saving or sending feedback
 can never execute done, grant execution approval, advance a stage, reopen work or
 dispatch a repair.
 
+### Recovery after an external edit
+
+A feedback observation now also carries the latest durable version for that exact
+context, reported separately from whether the saved answer still matches the
+observed file. When someone edits the feedback file outside the interface, the
+observation reports the new text and content hash, keeps the latest durable version
+visible and withholds the saved answer because its recorded content no longer
+matches. The saved history itself is not erased. Observations written before this
+version information existed are treated as unknown rather than as an empty history
+or as version zero.
+
+This separation is what makes recovery possible without pretending the external
+edit was an ordinary save. The interface can refresh the observed content and the
+latest version, keep the operator's unsaved draft and its base, and ask explicitly
+whether to keep or reapply the draft or to replace it with the canonical text.
+It must not overwrite, merge or discard silently, and automatic refresh must not
+make that decision. A following save names the newly observed content and the
+latest version, so it records a new version instead of looping on a stale one, and
+a send delivers exactly that new version rather than the older matching answer.
+The external content and its provenance are retained before replacement, and the
+same redaction rules apply.
+
+The shared examples cover a matching read, an externally changed read, a removed
+file whose history survives, a context with no history yet, an older observation
+without version metadata, a stale context and a save after an external change.
+They are examples and contracts only. Durable version storage, the production
+gateway behavior, the browser draft and conflict experience, and real broker
+delivery remain other workstreams' work. Initial Save and Reload success does not
+pass the later external-edit recovery case, and Send remains unconfirmed until the
+operator records it.
+
 ## Packaging policy
 
 The browser work uses only the standard library for its local server and plain
@@ -350,10 +381,11 @@ The browser interface, conversation broker, workflow authority, archival executi
 and cleanup execution are separate workstreams. This guide does not claim they are
 implemented or accepted here. Human testing feedback for the round-three
 candidates, including the cycle-four reopen, the cycle-five connector and
-NOTIFY-gate findings and their separately labelled clarifications, has been
-recorded verbatim in the designated product record; every overall result was not
-passed. The cycle-four status-panel screenshot, the earlier timeline reference and
-the two cycle-five screenshots are retained externally because this workstream's
+NOTIFY-gate findings, the cycle-six connector-detour retest and the later
+external-edit recovery failure, has been recorded verbatim in the designated
+product record; every overall result was not passed. The cycle-four status-panel
+screenshot, the earlier timeline reference, the two cycle-five screenshots and the
+cycle-six connector screenshot are retained externally because this workstream's
 exact write scope does not include a product image asset; no relative product image
 is claimed. Human acceptance remains pending and is not claimed here. The connector
 routing, current-gate projection, feedback editor and save/send delivery, compact
