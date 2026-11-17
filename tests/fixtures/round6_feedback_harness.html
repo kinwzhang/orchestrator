@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>orch real-gateway feedback harness</title>
+</head>
+<body>
+  <iframe id="app" src="/" width="1280" height="900"></iframe>
+  <pre id="results">PENDING</pre>
+  <script>
+    "use strict";
+    const frame = document.getElementById("app");
+    const results = [];
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    function check(name, ok) { results.push({ name, ok: Boolean(ok) }); }
+    function doc() { return frame.contentDocument; }
+    function win() { return frame.contentWindow; }
+    function byId(id) { return doc().getElementById(id); }
+    function nodeCard(id) {
+      const card = doc().querySelector(`[data-node-id="${CSS.escape(id)}"] .node-card`);
+      if (!card) throw new Error(`node not found: ${id}`);
+      return card;
+    }
+    function setValue(id, value) {
+      const element = byId(id);
+      element.value = value;
+      element.dispatchEvent(new (win().Event)("input", { bubbles: true }));
+    }
+    async function waitFor(fn, timeout = 30000) {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        try { if (fn()) return true; } catch (error) { /* frame not ready */ }
+        await sleep(60);
+      }
+      throw new Error("waitFor timed out");
+    }
+    function testState() { return win().__orchTest; }
+    async function ready() {
+      await waitFor(() => testState() && testState().ready);
+      await waitFor(() => testState().status
+        && testState().status.testing_feedback);
+      await sleep(120);
+    }
+    function finish(error) {
+      const payload = { pass: error === undefined && results.every((item) => item.ok), results };
+      if (error) {
+        payload.error = String(error && error.stack ? error.stack : error);
+        try {
+          payload.debug = {
+            status: testState().status,
+            requests: testState().lastRequests.slice(-8),
+            feedback: testState().feedback,
+            notice: byId("feedback-notice").textContent,
+          };
+        } catch (inner) { payload.debug = String(inner); }
+      }
+      document.getElementById("results").textContent = JSON.stringify(payload);
+    }
+
+    async function run() {
+      await ready();
+      const status = testState().status;
+      const context = status.testing_feedback.context;
+      const gateId = context.node_id;
+      const historical = status.nodes.filter(
+        (node) => node.kind === "stage" && node.stage === "NOTIFY" && node.id !== gateId);
+      check("a current human-test gate is projected", Boolean(context.node_id));
+      check("the current gate node is selected", testState().selectedNodeId === gateId);
+      check("the current gate says it awaits human testing",
+        nodeCard(gateId).textContent.includes("awaiting human testing"));
+      check("the feedback editor is offered on the current gate",
+        !byId("feedback-panel").hidden && !byId("interaction").hidden);
+      await waitFor(() => testState().feedback);
+      const read = testState().lastRequests.filter(
+        (item) => item.operation === "feedback.get").pop();
+      check("the browser sends the authoritative gate context",
+        read.params.context.node_id === context.node_id
+        && read.params.context.visit_id === context.visit_id
+        && read.params.context.candidate_sha === context.candidate_sha
+        && read.params.context.cycle === context.cycle);
+      const emptyAtStart = byId("feedback-editor").value === "";
+      check("the canonical feedback document loads empty before creation",
+        emptyAtStart && testState().feedback.document === null);
+      check("historical NOTIFY visits are present in the timeline",
+        historical.length >= 1);
+      if (historical.length) {
+        nodeCard(historical[0].id).click();
+        await sleep(80);
+        check("a historical NOTIFY visit offers no active feedback controls",
+          byId("interaction").hidden && byId("feedback-panel").hidden);
+        check("a historical NOTIFY visit is labelled read-only",
+          !byId("feedback-history-note").hidden
+          && byId("feedback-history-note").textContent.includes("Historical NOTIFY"));
+        nodeCard(gateId).click();
+        await sleep(80);
+      }
+
+      const text = "real browser feedback\n\nsecond paragraph";
+      setValue("feedback-editor", text);
+      byId("feedback-save").click();
+      await waitFor(() => testState().lastFeedbackSave);
+      const saved = testState().lastFeedbackSave;
+      check("save reports a durable saved version",
+        saved.version === 1 && saved.delivery === "saved");
+      check("the browser sends the observed document hash",
+        saved.expectedHash === "0".repeat(64) && saved.priorVersion === null);
+      check("feedback save never advances the workflow",
+        (testState().requestCounts["workflow.action"] || 0) === 0);
+
+      // Reload the real page: the durable version and text must survive.
+      frame.src = "/?real-gateway-reload=1";
+      await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+      await ready();
+      await waitFor(() => testState().feedback && testState().feedback.loaded !== false);
+      await waitFor(() => byId("feedback-editor").value.includes("real browser feedback"));
+      check("a reloaded browser loads the saved canonical text",
+        byId("feedback-editor").value.includes("real browser feedback")
+        && byId("feedback-editor").value.includes("second paragraph"));
+      check("the saved answer version is visible after reload",
+        testState().feedback.answer && testState().feedback.answer.answer_version === 1);
+      check("a saved version is not presented as submitted or accepted",
+        byId("feedback-delivery").textContent.includes("delivery saved")
+        && !byId("feedback-delivery").textContent.includes("delivery submitted"));
+    }
+
+    run().then(() => finish()).catch((error) => finish(error));
+  </script>
+</body>
+</html>

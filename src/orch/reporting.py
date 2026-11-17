@@ -591,9 +591,14 @@ def _attempt_output_refs(state: RunState, events: list[dict], attempt_id: str,
     return []
 
 
-def gateway_nodes(state: RunState, events: list[dict]) -> list:
-    from orch.contracts import GatewayNode
+def stage_visits(state: RunState, events: list[dict]) -> list[dict]:
+    """Reconstruct evidenced stage visits with their lifecycle cycle.
 
+    A visit is entered only by a recorded transition event. ``cycle`` is the
+    lifecycle cycle recorded with that exact transition, so a later gate can
+    never be confused with a same-named visit from another cycle. Historical
+    visits keep their recorded identity and are never rewritten.
+    """
     events = _ordered_events(events)
     visits: list[dict] = []
     current_visit: dict | None = None
@@ -622,7 +627,7 @@ def gateway_nodes(state: RunState, events: list[dict]) -> list:
         current_visit = {
             "id": "stage-plan", "stage": "PLAN", "visit_id": "plan-1",
             "started_at": started, "completed_at": completed, "state": state_name,
-            "start_event_id": None, "predecessor_ids": [],
+            "start_event_id": None, "predecessor_ids": [], "cycle": state.round,
         }
         visits.append(current_visit)
         if completed:
@@ -645,6 +650,8 @@ def gateway_nodes(state: RunState, events: list[dict]) -> list:
             "visit_id": f"visit-{visit_count}",
             "started_at": moment, "completed_at": None, "state": "running",
             "start_event_id": event.get("id"), "predecessor_ids": [],
+            "cycle": (event.get("cycle") if isinstance(event.get("cycle"), int)
+                      and not isinstance(event.get("cycle"), bool) else None),
         }
         visits.append(current_visit)
 
@@ -654,9 +661,17 @@ def gateway_nodes(state: RunState, events: list[dict]) -> list:
             "id": f"stage-{state.stage.lower()}-{visit_count}",
             "stage": state.stage, "visit_id": f"visit-{visit_count}",
             "started_at": state.started_at, "completed_at": None, "state": "running",
-            "start_event_id": None, "predecessor_ids": [],
+            "start_event_id": None, "predecessor_ids": [], "cycle": state.round,
         }
         visits.append(current_visit)
+    return visits
+
+
+def gateway_nodes(state: RunState, events: list[dict]) -> list:
+    from orch.contracts import GatewayNode
+
+    events = _ordered_events(events)
+    visits = stage_visits(state, events)
 
     # Attempts are bound to the visit that was active at dispatch time, never
     # to whichever stage happens to be running when the snapshot is rendered.
@@ -729,7 +744,7 @@ def gateway_nodes(state: RunState, events: list[dict]) -> list:
 
     # A stage that was never observed is a future placeholder, not an edge.
     nodes = [GatewayNode(**{**{key: value for key, value in visit.items()
-                               if key != "start_event_id"},
+                               if key not in {"start_event_id", "cycle"}},
                             "parent_id": None, "attempt_id": None,
                             "kind": "stage"}) for visit in visits]
     nodes.extend(GatewayNode(**{
@@ -919,8 +934,109 @@ def plan_observation(state: RunState, plan: Path | None) -> dict | None:
             "approved_sha256": approved}
 
 
+def feedback_context_key(context: object) -> str:
+    """Stable storage key for one exact feedback gate identity."""
+    import hashlib
+    import json
+
+    payload = json.dumps(context, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
+
+def feedback_record_path(run_dir: Path) -> Path:
+    return Path(run_dir) / "feedback.json"
+
+
+def feedback_document_path(run_dir: Path) -> Path:
+    return Path(run_dir) / "testing-feedback.md"
+
+
+def load_feedback_record(run_dir: Path) -> dict:
+    """Read the durable feedback version store; absence is an empty record."""
+    import json
+
+    path = feedback_record_path(run_dir)
+    if not path.is_file():
+        return {"revision": 0, "contexts": {}}
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"revision": 0, "contexts": {}}
+    return value if isinstance(value, dict) else {"revision": 0, "contexts": {}}
+
+
+def human_test_gate(state: RunState, events: list[dict]) -> dict | None:
+    """The exact authoritative current AWAITING_TEST / NOTIFY gate, if evidenced.
+
+    Authority comes from the recorded lifecycle phase, the latest transition
+    visit and its recorded cycle. Browser selection, node order, Git HEAD and
+    timestamps are never consulted. An absent or ambiguous identity stays
+    unavailable rather than being synthesized.
+    """
+    import re
+
+    if state.phase != "AWAITING_TEST" or state.stage != "NOTIFY":
+        return None
+    candidate = (state.candidate or {}).get("sha")
+    if not isinstance(candidate, str) or not re.fullmatch(r"[0-9a-f]{40}", candidate):
+        return None
+    visits = stage_visits(state, events)
+    if not visits:
+        return None
+    latest = visits[-1]
+    if latest.get("stage") != "NOTIFY":
+        return None
+    if latest.get("cycle") != state.round:
+        return None
+    if not isinstance(latest.get("start_event_id"), int):
+        return None
+    return {"node_id": latest["id"], "visit_id": latest["visit_id"],
+            "candidate_sha": candidate, "cycle": state.round}
+
+
+def feedback_observation(state: RunState, events: list[dict],
+                         run_dir: Path | None) -> dict | None:
+    """Read-only status projection of the current gate; never writes evidence.
+
+    The canonical document is the run's own feedback record. A saved answer is
+    projected only when it still describes exactly the document currently on
+    disk; a changed or removed document is shown honestly without a borrowed
+    answer.
+    """
+    import hashlib
+
+    gate = human_test_gate(state, events)
+    if gate is None or run_dir is None:
+        return None
+    document = feedback_document_path(run_dir)
+    document_ref = None
+    digest = None
+    if document.is_file():
+        try:
+            raw = document.read_bytes()
+        except OSError:
+            raw = None
+        if raw is not None:
+            digest = hashlib.sha256(raw).hexdigest()
+            document_ref = {"path": str(document.resolve()), "sha256": digest}
+    answer = None
+    if document_ref is not None:
+        record = load_feedback_record(run_dir)
+        entry = (record.get("contexts") or {}).get(feedback_context_key(gate)) or {}
+        versions = entry.get("versions") or []
+        if versions:
+            latest = dict(versions[-1])
+            saved_document = latest.get("document") or {}
+            if saved_document.get("sha256") == digest:
+                latest["document"] = dict(document_ref)
+                answer = latest
+    return {"context": gate, "document": document_ref, "answer": answer}
+
+
 def gateway_status(state: RunState, *, events: list[dict], feature=None, closure=None,
-                   audit=None, plan: Path | None = None) -> object:
+                   audit=None, plan: Path | None = None,
+                   run_dir: Path | None = None) -> object:
     from orch.contracts import GatewayRun, GatewayStatus
 
     events = events or []
@@ -950,8 +1066,14 @@ def gateway_status(state: RunState, *, events: list[dict], feature=None, closure
     blocked = sum(1 for issue in state.issues.values()
                   if issue.lifecycle in {"escalated", "ambiguous"})
     nodes = gateway_nodes(state, events)
+    observation = feedback_observation(state, events, run_dir)
     current = next((node for node in reversed(nodes)
                     if node.kind == "stage" and node.state == "running"), None)
+    if observation is not None:
+        gate_node_id = observation["context"]["node_id"]
+        nodes = [node.model_copy(update={"state": "human_required"})
+                 if node.id == gate_node_id else node for node in nodes]
+        current = next(node for node in nodes if node.id == gate_node_id)
     return GatewayStatus(
         run=run,
         actions=gateway_actions(state),
@@ -963,6 +1085,7 @@ def gateway_status(state: RunState, *, events: list[dict], feature=None, closure
         agent_activity=gateway_agent_activity(state, events),
         watch_text=f"{state.phase} / {state.stage}",
         plan_document=plan_observation(state, plan),
+        testing_feedback=observation,
     )
 
 

@@ -317,3 +317,57 @@ PowerShell 7 behaviour, the native Windows picker and a Windows UI were not
 exercised and are not claimed. The Fedora native picker and real desktop
 appearance still require an operator smoke check. Headless browser tests prove
 DOM interactions, not native dialog appearance.
+
+## Current human-test feedback gate (round six)
+
+When a run is awaiting human testing at its NOTIFY stage, the status observation
+now names exactly one authoritative current gate: the latest recorded NOTIFY
+visit, the candidate under test and the lifecycle cycle of that visit. That gate
+node is shown as awaiting human input and is selectable. Earlier NOTIFY visits,
+including visits with the same label, stay complete and read-only and never gain
+active feedback controls. If the current identity cannot be proven from recorded
+evidence, the gate is reported as unavailable rather than guessed from the
+selected card, array order, Git state or a timestamp. Reading status or feedback
+never writes a document, changes a version or alters the journal.
+
+The node detail for the current gate offers a multiline feedback editor with
+Save, Send and Reload. The editor loads the run's canonical testing-feedback
+document. Saving writes the complete editor text, keeps earlier saved versions as
+durable evidence, requires the document hash and version that were actually
+observed, and works without any model capability. Saving is labelled as saved,
+never as submitted or accepted, and it does not approve execution, accept
+delivery, advance a stage, reopen work or dispatch repairs. A correction is a new
+version; a changed document or outdated version is refused with reload guidance
+while the unsaved draft is retained.
+
+Send submits one exact saved version to a testing-feedback conversation created
+with the planner role and bound to the same run, gate and purpose. A planning
+session is never reused merely because the run or cycle matches. Submission is
+recorded only after the conversation accepts the turn; missing, busy or failed
+capability keeps the saved version and the editor text. A submission is labelled
+submitted but not accepted, and acceptance remains a separate operator action.
+Configured secret values are redacted before feedback text reaches the canonical
+document, version store or broker. Repeating the same request returns the
+original result, and an interrupted or uncertain delivery remains pending until
+it is reconciled instead of silently sending a duplicate turn.
+
+The typed file-save path deliberately refuses to write testing feedback so it
+cannot bypass this versioning; feedback is written only through the dedicated
+save action. Planning questions and their answer records keep their existing
+behavior.
+
+Operator checks for this gate use the documented commands from a fresh process
+in the completed worker checkout:
+
+```bash
+uv run orch status <slug> --json
+uv run orch watch <slug> --json
+uv run orch ui
+```
+
+The browser shows the gate, the saved versions and the honest saved, submitted
+or unavailable states. Automated evidence uses temporary stores, isolated
+configuration and stub agents, and includes real browser requests through the
+loopback server to the production command-line gateway for the current gate,
+historical read-only visits, first save, reload and staleness. It does not prove
+real broker model replies, native desktop appearance or human acceptance.

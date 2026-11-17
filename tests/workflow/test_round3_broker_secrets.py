@@ -143,12 +143,37 @@ def test_gateway_chat_redacts_configured_values_before_broker_persistence(
 
 def test_gateway_testing_feedback_redacts_configured_values(tmp_path, monkeypatch, capsys):
     from orch import config as config_module
+    from orch.conversations import ConversationBroker
+    from orch.reporting import human_test_gate
 
     monkeypatch.setenv("ORCH_TEST_REDACTION", SECRET)
     monkeypatch.setattr(config_module, "global_config_path",
                         lambda: tmp_path / "absent-global-config.toml")
 
     store, _plan = _runtime(tmp_path)
+    state = store.load("demo-1")
+    state.phase = "AWAITING_TEST"
+    state.stage = "NOTIFY"
+    state.round = 6
+    state.candidate = {"sha": "a" * 40}
+    store.save(state)
+    store.event("demo-1", "transition", phase="RUNNING", stage="WORK", cycle=6)
+    store.event("demo-1", "transition", phase="AWAITING_TEST", stage="NOTIFY",
+                cycle=6)
+    gate = human_test_gate(store.load("demo-1"), store.events("demo-1"))
+    broker = ConversationBroker(store.data_dir / "broker")
+    broker.save({
+        "version": 1, "id": "conv-testing", "attempt_id": "feedback-6-visit-2",
+        "purpose": "testing_feedback", "adapter": "codex",
+        "adapter_session_id": None, "state": "ready", "resumed": False,
+        "model": "stub/planner", "reasoning": "low", "cwd": str(tmp_path),
+        "created_at": "2026-11-17T00:00:00+00:00",
+        "updated_at": "2026-11-17T00:00:00+00:00", "sequence": 0,
+        "exchanges": [], "pending_messages": [], "parked_messages": [],
+        "retained_context": [], "last_error": None, "run_id": "demo-1",
+        "role": "planner", "feedback_context": gate, "phase": "AWAITING_TEST",
+        "candidate_sha": "a" * 40, "cycle": 6,
+    })
     payload = _invoke(store, {
         "version": 1, "request_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
         "operation": "chat.send", "run_id": "demo-1",
