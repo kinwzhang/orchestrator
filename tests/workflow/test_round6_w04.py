@@ -235,7 +235,8 @@ def test_feedback_read_is_empty_before_creation_and_never_creates_a_document(
         tmp_path, capsys)
     assert code == 0, payload
     assert payload["result"] == {
-        "context": gate, "document": None, "text": "", "answer": None}
+        "context": gate, "document": None, "text": "", "answer": None,
+        "latest_answer_version": None}
     assert not _document(store, entry).exists()
 
 
