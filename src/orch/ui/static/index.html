@@ -103,6 +103,14 @@
                   <button id="feedback-send" type="button">Send to planner</button>
                   <button id="feedback-reload" type="button">Reload feedback</button>
                 </div>
+                <div id="feedback-conflict" class="feedback-conflict" hidden>
+                  <p id="feedback-conflict-text" role="alert"></p>
+                  <div class="button-row">
+                    <button id="feedback-keep-draft" type="button">Keep my draft</button>
+                    <button id="feedback-replace-canonical" type="button">Replace with canonical</button>
+                    <button id="feedback-restore-draft" type="button" hidden>Restore replaced draft</button>
+                  </div>
+                </div>
                 <p id="feedback-delivery" role="status"></p>
                 <p id="feedback-notice" role="status" hidden></p>
                 <p class="status-hint">Save works without model capability. Send first saves changed text, then submits that exact version to a testing-feedback planner conversation. Feedback actions never approve execution, accept delivery, advance the run or dispatch repairs.</p>

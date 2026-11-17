@@ -58,6 +58,7 @@ const state = {
   feedbackBusy: false,
   feedbackSubmitting: false,
   feedbackConversation: null,
+  feedbackEpoch: 0,
 };
 
 function uuid() {
@@ -224,6 +225,9 @@ async function openDevelopment(run) {
   state.feedback = null;
   state.feedbackConversation = null;
   state.feedbackRequestToken += 1;
+  state.feedbackEpoch += 1;
+  state.feedbackBusy = false;
+  state.feedbackSubmitting = false;
   document.getElementById("history-banner").hidden = true;
   document.getElementById("plan-panel").hidden = true;
   document.getElementById("node-output-viewer").hidden = true;
@@ -480,20 +484,32 @@ function collectCausalEdges(layout, nodes) {
   return edges;
 }
 
-function drawCausalEdges(layout, boxes, geometry) {
-  const svg = document.getElementById("timeline-edges");
-  svg.replaceChildren();
-  const defs = makeSvg("defs");
-  const marker = makeSvg("marker", {
-    id: "timeline-arrow", viewBox: "0 0 12 12", refX: 10, refY: 6,
-    markerWidth: 9, markerHeight: 9, orient: "auto-start-reverse",
-    markerUnits: "userSpaceOnUse",
-  });
-  marker.append(makeSvg("path", { class: "edge-arrowhead", d: "M0,0 L12,6 L0,12 z" }));
-  defs.append(marker);
-  svg.append(defs);
+function edgePortOffset(list, edge) {
+  if (!list || list.length <= 1) return 0;
+  const step = Math.min(PORT_STEP, (NODE_WIDTH - 40) / (list.length - 1));
+  return (list.indexOf(edge) - (list.length - 1) / 2) * step;
+}
 
-  const edges = geometry.edges;
+function rankColumnClear(layout, x, rankFrom, rankTo, geometry) {
+  // A vertical corridor is clear when no node body in the inclusive rank range
+  // spans that x. Gaps contain no node bodies, so only rows matter here.
+  for (const [rank, row] of layout.rows.entries()) {
+    if (rank < rankFrom || rank > rankTo) continue;
+    for (const node of row) {
+      const column = layout.columns.get(node.id) - geometry.minColumn;
+      const left = geometry.columnX[column];
+      if (left === undefined) continue;
+      if (x > left + 1 && x < left + geometry.nodeWidth - 1) return false;
+    }
+  }
+  return true;
+}
+
+function planCausalRoutes(layout, nodes, edges, geometry) {
+  // R7-I2: choose the shortest clear orthogonal relationship path. Clear
+  // aligned neighbors get one straight downward segment; local offsets get one
+  // two-bend path inside their own gap; only genuinely obstructed long edges
+  // travel through a gutter. Presentation facts only, never new causality.
   const outgoing = new Map();
   const incoming = new Map();
   for (const edge of edges) {
@@ -508,13 +524,109 @@ function drawCausalEdges(layout, boxes, geometry) {
   for (const list of incoming.values()) {
     list.sort((a, b) => (a.from === b.from ? 0 : a.from < b.from ? -1 : 1));
   }
-  // Distinct arrival and departure ports: every relationship keeps its own
-  // visible arrowhead, and a multi-edge join never shares one arrow.
-  const portOffset = (list, edge) => {
-    if (!list || list.length <= 1) return 0;
-    const step = Math.min(PORT_STEP, (geometry.nodeWidth - 40) / (list.length - 1));
-    return (list.indexOf(edge) - (list.length - 1) / 2) * step;
+  for (const edge of edges) {
+    edge.offsetOut = edgePortOffset(outgoing.get(edge.from), edge);
+    edge.offsetIn = edgePortOffset(incoming.get(edge.to), edge);
+    const sourceColumn = layout.columns.get(edge.from) - geometry.minColumn;
+    const targetColumn = layout.columns.get(edge.to) - geometry.minColumn;
+    edge.sourceColumn = sourceColumn;
+    edge.targetColumn = targetColumn;
+    edge.x1 = geometry.columnX[sourceColumn] + geometry.nodeWidth / 2 + edge.offsetOut;
+    edge.x2 = geometry.columnX[targetColumn] + geometry.nodeWidth / 2 + edge.offsetIn;
+    edge.sourceRank = layout.ranks.get(edge.from);
+    edge.targetRank = layout.ranks.get(edge.to);
+    edge.gapOut = edge.sourceRank;
+    edge.gapIn = edge.targetRank - 1;
+    edge.gutter = Math.max(0, Math.min(geometry.columnCount, targetColumn));
+    const aligned = Math.round(edge.x1) === Math.round(edge.x2);
+    if (aligned) {
+      if (rankColumnClear(layout, edge.x1, edge.sourceRank + 1,
+        edge.targetRank - 1, geometry)) {
+        edge.routeKind = "direct";
+        edge.hGap = null;
+      } else {
+        // A same-lane long edge whose straight corridor is blocked must travel
+        // out to a gutter; a zero-width horizontal detour would still cross the
+        // intervening bodies.
+        edge.routeKind = "gutter";
+        edge.hGap = null;
+      }
+    } else if (edge.targetRank === edge.sourceRank + 1) {
+      edge.routeKind = "local";
+      edge.hGap = edge.sourceRank;
+    } else {
+      const middle = (edge.sourceRank + edge.targetRank - 1) / 2;
+      const gaps = [];
+      for (let gap = edge.sourceRank; gap <= edge.targetRank - 1; gap += 1) {
+        gaps.push(gap);
+      }
+      gaps.sort((a, b) => (Math.abs(a - middle) - Math.abs(b - middle)) || (a - b));
+      let chosen = null;
+      for (const gap of gaps) {
+        const firstClear = rankColumnClear(layout, edge.x1,
+          edge.sourceRank + 1, gap, geometry);
+        const secondClear = rankColumnClear(layout, edge.x2,
+          gap + 1, edge.targetRank - 1, geometry);
+        if (firstClear && secondClear) {
+          chosen = gap;
+          break;
+        }
+      }
+      if (chosen === null) {
+        edge.routeKind = "gutter";
+        edge.hGap = null;
+      } else {
+        edge.routeKind = "long";
+        edge.hGap = chosen;
+      }
+    }
+  }
+  return edges;
+}
+
+function assignRouteTracks(layout, edges) {
+  // Only edges that actually own a horizontal segment consume a gap track, so
+  // an unobstructed direct connection does not widen unrelated gaps.
+  const spans = new Map();
+  const addSpan = (gap, edge, which) => {
+    if (gap === null || gap === undefined) return;
+    if (!spans.has(gap)) spans.set(gap, []);
+    spans.get(gap).push({
+      edge, which, key: `${edge.from}|${edge.to}|${which}`,
+    });
   };
+  for (const edge of edges) {
+    if (edge.routeKind === "local" || edge.routeKind === "long") {
+      addSpan(edge.hGap, edge, "mid");
+    } else if (edge.routeKind === "gutter") {
+      addSpan(edge.gapOut, edge, "out");
+      addSpan(edge.gapIn, edge, "in");
+    }
+  }
+  for (const list of spans.values()) {
+    list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    list.forEach((span, index) => {
+      span.edge[`${span.which}Track`] = index;
+    });
+  }
+  return spans;
+}
+
+function drawCausalEdges(layout, boxes, geometry) {
+  const svg = document.getElementById("timeline-edges");
+  svg.replaceChildren();
+  const defs = makeSvg("defs");
+  const marker = makeSvg("marker", {
+    id: "timeline-arrow", viewBox: "0 0 12 12", refX: 10, refY: 6,
+    markerWidth: 9, markerHeight: 9, orient: "auto-start-reverse",
+    markerUnits: "userSpaceOnUse",
+  });
+  marker.append(makeSvg("path", { class: "edge-arrowhead", d: "M0,0 L12,6 L0,12 z" }));
+  defs.append(marker);
+  svg.append(defs);
+
+  const edges = geometry.edges;
+  const cards = geometry.cards || new Map();
   const gutterTrackX = (edge) => {
     const count = geometry.gutterTracks[edge.gutter];
     const left = edge.gutter === 0
@@ -524,81 +636,163 @@ function drawCausalEdges(layout, boxes, geometry) {
     const stride = count ? (width - 16) / count : 0;
     return Math.round(left + 8 + stride * edge.verticalIndex + stride / 2);
   };
+  const trackY = (gap, index) => Math.round(geometry.gapStart.get(gap) + 12
+    + (index || 0) * TRACK_STEP);
+
   const routes = edges.map((edge) => {
     const source = boxes.get(edge.from);
     const target = boxes.get(edge.to);
-    const x1 = Math.round(source.left + source.width / 2
-      + portOffset(outgoing.get(edge.from), edge));
+    const x1 = Math.round(source.left + source.width / 2 + edge.offsetOut);
     const y1 = Math.round(source.top + source.height);
-    const x2 = Math.round(target.left + target.width / 2
-      + portOffset(incoming.get(edge.to), edge));
+    const x2 = Math.round(target.left + target.width / 2 + edge.offsetIn);
     const y2 = Math.round(target.top - 4);
-    const gx = gutterTrackX(edge);
-    const yOut = Math.round(geometry.gapStart.get(edge.gapOut)
-      + 12 + edge.outIndex * TRACK_STEP);
-    const yIn = Math.round(geometry.gapStart.get(edge.gapIn) + 12
-      + ((geometry.gapOut.get(edge.gapIn) || 0) + edge.inIndex) * TRACK_STEP);
+    const segments = [];
+    const pushV = (x, ya, yb) => {
+      if (Math.abs(yb - ya) < 0.5) return;
+      segments.push({ x1: x, y1: ya, x2: x, y2: yb, vertical: true });
+    };
+    const pushH = (y, xa, xb) => {
+      if (Math.abs(xb - xa) < 0.5) return;
+      segments.push({ x1: xa, y1: y, x2: xb, y2: y, vertical: false });
+    };
+    let gutterX = null;
+    let outTrackY = null;
+    let inTrackY = null;
+    if (edge.routeKind === "direct"
+        || ((edge.routeKind === "local" || edge.routeKind === "long") && x1 === x2)) {
+      pushV(x1, y1, y2);
+    } else if (edge.routeKind === "local" || edge.routeKind === "long") {
+      const y = trackY(edge.hGap, edge.midTrack);
+      outTrackY = y;
+      pushV(x1, y1, y);
+      pushH(y, x1, x2);
+      pushV(x2, y, y2);
+    } else {
+      const yOut = trackY(edge.gapOut, edge.outTrack);
+      const yIn = trackY(edge.gapIn, edge.inTrack);
+      const gx = gutterTrackX(edge);
+      gutterX = gx;
+      outTrackY = yOut;
+      inTrackY = yIn;
+      pushV(x1, y1, yOut);
+      pushH(yOut, x1, gx);
+      pushV(gx, yOut, yIn);
+      pushH(yIn, gx, x2);
+      pushV(x2, yIn, y2);
+    }
+    const length = segments.reduce((total, segment) => total
+      + Math.abs(segment.x2 - segment.x1) + Math.abs(segment.y2 - segment.y1), 0);
     return {
-      edge, x1, y1, x2, y2, gx, yOut, yIn, crossings: [],
-      horizontals: [
-        { y: yOut, x1: Math.min(x1, gx), x2: Math.max(x1, gx) },
-        { y: yIn, x1: Math.min(gx, x2), x2: Math.max(gx, x2) },
-      ],
+      edge, x1, y1, x2, y2, segments, gutterX, outTrackY, inTrackY,
+      bendCount: Math.max(0, segments.length - 1), length,
+      bridges: [],
     };
   });
-  // Crossings between an unrelated vertical gutter run and another edge's
-  // horizontal track are bridged, so a crossing never reads as a junction.
-  for (const route of routes) {
-    const low = Math.min(route.yOut, route.yIn);
-    const high = Math.max(route.yOut, route.yIn);
-    for (const other of routes) {
-      if (other === route) continue;
-      for (const horizontal of other.horizontals) {
-        if (horizontal.y <= low + 3 || horizontal.y >= high - 3) continue;
-        if (route.gx <= horizontal.x1 + 1 || route.gx >= horizontal.x2 - 1) continue;
-        route.crossings.push(horizontal.y);
-      }
-    }
-  }
+
+  // Crossings: a vertical run crossing another relationship's horizontal run
+  // is bridged, so it can never read as a fork or join.
   let bridgeCount = 0;
   const crossingPoints = [];
   for (const route of routes) {
-    let d = `M ${route.x1} ${route.y1} V ${route.yOut} H ${route.gx}`;
-    const crossings = [...new Set(route.crossings.map((value) => Math.round(value)))]
-      .sort((a, b) => a - b);
-    const merged = [];
-    for (const value of crossings) {
-      if (merged.length && value - merged[merged.length - 1] < BRIDGE_HALF_GAP * 2 + 2) {
-        continue;
+    for (const segment of route.segments) {
+      if (!segment.vertical) continue;
+      const low = Math.min(segment.y1, segment.y2);
+      const high = Math.max(segment.y1, segment.y2);
+      const values = [];
+      for (const other of routes) {
+        if (other === route) continue;
+        for (const horizontal of other.segments) {
+          if (horizontal.vertical) continue;
+          const left = Math.min(horizontal.x1, horizontal.x2);
+          const right = Math.max(horizontal.x1, horizontal.x2);
+          if (!(segment.x1 > left + 1 && segment.x1 < right - 1)) continue;
+          if (!(horizontal.y1 > low + 4 && horizontal.y1 < high - 4)) continue;
+          values.push({ x: segment.x1, y: Math.round(horizontal.y1), segment });
+        }
       }
-      merged.push(value);
+      values.sort((a, b) => a.y - b.y);
+      const merged = [];
+      for (const value of values) {
+        if (merged.length
+            && Math.abs(value.y - merged[merged.length - 1].y) < BRIDGE_HALF_GAP * 2 + 2) {
+          continue;
+        }
+        merged.push(value);
+      }
+      for (const value of merged) {
+        if (route.bridges.some((bridge) => bridge.x === value.x && bridge.y === value.y)) {
+          continue;
+        }
+        route.bridges.push({
+          x: value.x, y: value.y,
+          top: Math.max(low + 1, value.y - BRIDGE_HALF_GAP),
+          bottom: Math.min(high - 1, value.y + BRIDGE_HALF_GAP),
+          segment,
+        });
+        bridgeCount += 1;
+        crossingPoints.push({ x: value.x, y: value.y });
+      }
     }
-    let cursor = route.yOut;
-    route.bridges = [];
-    for (const value of merged) {
-      const top = Math.max(cursor + 1, value - BRIDGE_HALF_GAP);
-      const bottom = Math.min(route.yIn - 1, value + BRIDGE_HALF_GAP);
-      if (top >= bottom) continue;
-      d += ` V ${top} M ${route.gx} ${bottom}`;
-      cursor = bottom;
-      route.bridges.push({ x: route.gx, y: value, top, bottom });
-      bridgeCount += 1;
-      crossingPoints.push({ x: route.gx, y: value });
+  }
+
+  for (const route of routes) {
+    const parts = [];
+    if (!route.segments.length) {
+      parts.push(`M ${route.x1} ${route.y1} V ${route.y2}`);
+    } else {
+      parts.push(`M ${route.segments[0].x1} ${route.segments[0].y1}`);
+      for (const segment of route.segments) {
+        if (!segment.vertical) {
+          parts.push(`H ${segment.x2}`);
+          continue;
+        }
+        const bridges = route.bridges
+          .filter((bridge) => bridge.segment === segment)
+          .sort((a, b) => (segment.y2 >= segment.y1 ? a.y - b.y : b.y - a.y));
+        for (const bridge of bridges) {
+          const top = Math.min(segment.y2, segment.y1) + 1 <= bridge.top
+            ? bridge.top : null;
+          const bottom = Math.max(segment.y2, segment.y1) - 1 >= bridge.bottom
+            ? bridge.bottom : null;
+          if (top === null || bottom === null) continue;
+          if (segment.y2 >= segment.y1) {
+            parts.push(`V ${top}`, `M ${segment.x1} ${bottom}`);
+          } else {
+            parts.push(`V ${bottom}`, `M ${segment.x1} ${top}`);
+          }
+        }
+        parts.push(`V ${segment.y2}`);
+      }
     }
-    d += ` V ${route.yIn} H ${route.x2} V ${route.y2}`;
     const path = makeSvg("path", {
       class: "edge-path",
-      d,
+      d: parts.join(" "),
       "data-from": route.edge.from,
       "data-to": route.edge.to,
+      "data-kind": route.edge.routeKind,
       "data-gutter": route.edge.gutter,
-      "data-out-track": route.edge.outIndex,
-      "data-in-track": route.edge.inIndex,
+      tabindex: "0",
+      role: "img",
+      "aria-label": `Directed connector from ${route.edge.from} to ${route.edge.to}`,
       "marker-end": "url(#timeline-arrow)",
     });
+    const emphasis = (active) => {
+      path.classList.toggle("edge-trace", active);
+      for (const id of [route.edge.from, route.edge.to]) {
+        const card = cards.get(id);
+        if (card) card.classList.toggle("node-trace", active);
+      }
+      window.__orchTest.tracedEdge = active
+        ? { from: route.edge.from, to: route.edge.to } : null;
+    };
+    path.addEventListener("mouseenter", () => emphasis(true));
+    path.addEventListener("mouseleave", () => emphasis(false));
+    path.addEventListener("focus", () => emphasis(true));
+    path.addEventListener("blur", () => emphasis(false));
     svg.append(path);
     route.path = path;
   }
+
   const arrivalPorts = {};
   const departurePorts = {};
   for (const route of routes) {
@@ -607,6 +801,10 @@ function drawCausalEdges(layout, boxes, geometry) {
     if (!departurePorts[route.edge.from]) departurePorts[route.edge.from] = [];
     departurePorts[route.edge.from].push(route.x1);
   }
+  const plainSegments = (route) => route.segments.map((segment) => ({
+    x1: segment.x1, y1: segment.y1, x2: segment.x2, y2: segment.y2,
+    vertical: segment.vertical,
+  }));
   window.__orchTest.edgeCount = edges.length;
   window.__orchTest.arrowCount = routes.length;
   window.__orchTest.edgeEndpoints = routes.map((route) => {
@@ -618,23 +816,31 @@ function drawCausalEdges(layout, boxes, geometry) {
   });
   window.__orchTest.edgeRouting = {
     nodeWidth: geometry.nodeWidth,
+    canvas: { width: geometry.canvasWidth, height: geometry.canvasHeight },
     trackStep: TRACK_STEP,
     portStep: PORT_STEP,
     arrowWidth: 9,
-    boxes: Object.fromEntries([...boxes.entries()].map(([id, value]) => [id, { ...value }])),
+    boxes: Object.fromEntries([...boxes.entries()].map(([id, value]) => [id, { ...value, id }])),
     arrivalPorts,
     departurePorts,
     bridgeCount,
     crossings: crossingPoints,
     edges: routes.map((route) => ({
       from: route.edge.from, to: route.edge.to,
+      kind: route.edge.routeKind,
       start: { x: route.x1, y: route.y1 },
       end: { x: route.x2, y: route.y2 },
-      gutterX: route.gx,
-      outTrackY: route.yOut,
-      inTrackY: route.yIn,
-      horizontal: route.horizontals.map((item) => ({ ...item })),
-      bridges: (route.bridges || []).map((item) => ({ ...item })),
+      gutterX: route.gutterX,
+      outTrackY: route.outTrackY,
+      inTrackY: route.inTrackY,
+      bendCount: route.bendCount,
+      length: route.length,
+      segments: plainSegments(route),
+      horizontal: route.segments.filter((segment) => !segment.vertical).map(
+        (segment) => ({ y: segment.y1, x1: segment.x1, x2: segment.x2 })),
+      bridges: route.bridges.map((item) => ({
+        x: item.x, y: item.y, top: item.top, bottom: item.bottom,
+      })),
       d: route.path.getAttribute("d"),
       marker: route.path.getAttribute("marker-end"),
     })),
@@ -700,29 +906,9 @@ function renderTimeline(status) {
   const minColumn = Math.min(0, ...columnValues);
   const maxColumn = Math.max(0, ...columnValues);
   const columnCount = maxColumn - minColumn + 1;
-  // Every relationship owns one horizontal track below its source and one
-  // above its target, plus one vertical track in the gutter left of its
-  // target. Gaps and gutters expand to hold them rather than sharing a bus.
-  const gapOut = new Map();
-  const gapIn = new Map();
-  edges.forEach((edge) => {
-    edge.sourceRank = layout.ranks.get(edge.from);
-    edge.targetRank = layout.ranks.get(edge.to);
-    edge.gapOut = edge.sourceRank;
-    edge.gapIn = edge.targetRank - 1;
-    const outCount = gapOut.get(edge.gapOut) || 0;
-    edge.outIndex = outCount;
-    gapOut.set(edge.gapOut, outCount + 1);
-    const inCount = gapIn.get(edge.gapIn) || 0;
-    edge.inIndex = inCount;
-    gapIn.set(edge.gapIn, inCount + 1);
-  });
-  const gapHeights = new Map();
-  for (const rank of layout.rows.keys()) {
-    if (!layout.rows.has(rank + 1)) continue;
-    const total = (gapOut.get(rank) || 0) + (gapIn.get(rank) || 0);
-    gapHeights.set(rank, Math.max(ROW_GAP, EDGE_GAP_PAD + total * TRACK_STEP));
-  }
+  // Gutter capacity stays reserved per target column so canvas geometry is
+  // stable across selection and refresh; actually travelling through a gutter
+  // is now chosen only when a direct or local orthogonal route is obstructed.
   const gutterTracks = new Array(columnCount + 1).fill(0);
   edges.forEach((edge) => {
     const targetColumn = layout.columns.get(edge.to) - minColumn;
@@ -737,6 +923,19 @@ function renderTimeline(status) {
   for (let index = 0; index < columnCount; index += 1) {
     columnX.push(cursorX);
     cursorX += nodeWidth + gutterWidths[index + 1];
+  }
+  planCausalRoutes(layout, nodes, edges, {
+    columnX, nodeWidth, minColumn, columnCount,
+  });
+  // Only relationships with a horizontal segment claim a gap track, so a
+  // straight aligned connector never inflates an unrelated gap.
+  const gapSpans = assignRouteTracks(layout, edges);
+  const gapHeights = new Map();
+  for (const rank of layout.rows.keys()) {
+    if (!layout.rows.has(rank + 1)) continue;
+    const count = (gapSpans.get(rank) || []).length;
+    gapHeights.set(rank, Math.max(ROW_GAP,
+      EDGE_GAP_PAD + Math.max(0, count - 1) * TRACK_STEP));
   }
   const availableWidth = Math.max(320, scroll.clientWidth - 2);
   const canvasWidth = Math.max(cursorX + CANVAS_PAD, availableWidth);
@@ -874,8 +1073,9 @@ function renderTimeline(status) {
   const svg = document.getElementById("timeline-edges");
   svg.setAttribute("viewBox", `0 0 ${canvasWidth} ${canvasHeight}`);
   drawCausalEdges(layout, boxes, {
-    edges, gapStart, gapOut, gapIn, gutterWidths, gutterTracks,
-    columnX, minColumn, nodeWidth, canvasWidth, canvasHeight,
+    edges, gapStart, gutterWidths, gutterTracks,
+    columnX, minColumn, columnCount, nodeWidth, canvasWidth, canvasHeight,
+    cards,
   });
 
   const banner = document.getElementById("history-banner");
@@ -1076,6 +1276,105 @@ function setFeedbackNotice(message, kind) {
   element.dataset.kind = kind || "";
 }
 
+function feedbackObservedHash(snapshot) {
+  if (!snapshot || !snapshot.document || !snapshot.document.sha256) return null;
+  return snapshot.document.sha256;
+}
+
+function feedbackVersionUnknown(snapshot) {
+  // A document with no matching answer and no version metadata cannot be saved
+  // safely: a null prior version would retry the same stale loop. Legacy
+  // observations therefore report an honest capability gap instead of guessing.
+  if (!snapshot) return true;
+  if (!snapshot.document) return false;
+  if (snapshot.latestVersion !== null && snapshot.latestVersion !== undefined) return false;
+  if (snapshot.answer) return false;
+  // A reported null means "no saved version yet"; an absent field on a legacy
+  // observation means the version is genuinely unknown.
+  return snapshot.versionKnown === false || snapshot.versionKnown === undefined;
+}
+
+function feedbackDraftFor(key) {
+  const existing = state.feedbackDraft[key];
+  if (existing) return existing;
+  const draft = { text: "", dirty: false, baseHash: null, baseVersion: null, history: [] };
+  state.feedbackDraft[key] = draft;
+  return draft;
+}
+
+function feedbackSetConflict(visible) {
+  const box = document.getElementById("feedback-conflict");
+  if (!box) return;
+  const snapshot = state.feedback;
+  const draft = snapshot ? feedbackDraftFor(snapshot.key) : null;
+  const restore = document.getElementById("feedback-restore-draft");
+  if (restore) {
+    restore.hidden = !(draft && draft.history && draft.history.length);
+    restore.textContent = `Restore replaced draft (${draft && draft.history ? draft.history.length : 0})`;
+  }
+  box.hidden = !visible;
+  if (!visible || !snapshot) return;
+  text(document.getElementById("feedback-conflict-text"),
+    `The canonical document changed outside this editor (observed hash ${String(snapshot.document && snapshot.document.sha256 || "").slice(0, 12)}…, latest saved version ${snapshot.latestVersion === null || snapshot.latestVersion === undefined ? "unknown" : snapshot.latestVersion}). Your draft is retained. Choose explicitly: keep and reapply it after review, or replace the editor with the canonical text. Nothing is overwritten automatically.`);
+}
+
+function keepFeedbackDraft() {
+  const snapshot = state.feedback;
+  if (!snapshot) return;
+  snapshot.conflict = false;
+  feedbackSetConflict(false);
+  setFeedbackNotice(
+    "Keeping your draft against the refreshed canonical document. Review it, then Save explicitly; Save is not submission, acceptance or approval.",
+    "hint");
+  updateFeedbackLabels();
+}
+
+function replaceFeedbackWithCanonical() {
+  const snapshot = state.feedback;
+  if (!snapshot) return;
+  const draft = feedbackDraftFor(snapshot.key);
+  const editor = feedbackEditor();
+  const previous = editor ? editor.value : draft.text;
+  if (previous !== snapshot.text) {
+    draft.history = draft.history || [];
+    draft.history.push({
+      text: previous, baseHash: draft.baseHash, baseVersion: draft.baseVersion,
+      at: new Date().toISOString(),
+    });
+  }
+  draft.text = snapshot.text;
+  draft.dirty = false;
+  draft.baseHash = feedbackObservedHash(snapshot);
+  draft.baseVersion = snapshot.latestVersion;
+  if (editor) editor.value = snapshot.text;
+  snapshot.conflict = false;
+  feedbackSetConflict(false);
+  setFeedbackNotice(
+    "Editor replaced with the canonical document. The replaced draft stays recoverable; no version was saved, submitted or accepted.",
+    "hint");
+  updateFeedbackLabels();
+}
+
+function restoreFeedbackDraft() {
+  const snapshot = state.feedback;
+  if (!snapshot) return;
+  const draft = feedbackDraftFor(snapshot.key);
+  if (!draft.history || !draft.history.length) return;
+  const previous = draft.history.pop();
+  draft.text = previous.text;
+  draft.dirty = true;
+  draft.baseHash = previous.baseHash;
+  draft.baseVersion = previous.baseVersion;
+  const editor = feedbackEditor();
+  if (editor) editor.value = previous.text;
+  snapshot.conflict = true;
+  feedbackSetConflict(true);
+  setFeedbackNotice(
+    "Your earlier draft was restored against the refreshed document. Save explicitly to write it as a new version.",
+    "hint");
+  updateFeedbackLabels();
+}
+
 function updateFeedbackLabels() {
   const snapshot = state.feedback;
   if (!snapshot) return;
@@ -1085,16 +1384,24 @@ function updateFeedbackLabels() {
   const answer = snapshot.answer;
   const delivery = answer && answer.delivery ? answer.delivery.state : "not saved";
   const version = answer ? `version ${answer.answer_version}` : "no saved version";
+  const latest = snapshot.latestVersion === null || snapshot.latestVersion === undefined
+    ? "unreported" : `version ${snapshot.latestVersion}`;
+  const external = snapshot.externalChange
+    ? ` · externally edited document; latest saved ${latest}` : "";
   const refused = answer && answer.redacted ? " · saved with configured-secret redaction" : "";
   text(document.getElementById("feedback-delivery"),
-    `${version} · delivery ${delivery}${refused} · saved, submitted and accepted are distinct; feedback never approves execution`);
+    `${version} · delivery ${delivery}${refused}${external} · saved, submitted and accepted are distinct; feedback never approves execution`);
   const saveButton = document.getElementById("feedback-save");
   const sendButton = document.getElementById("feedback-send");
   const reloadButton = document.getElementById("feedback-reload");
   const disabled = state.feedbackBusy || state.feedbackSubmitting;
-  saveButton.disabled = disabled;
-  sendButton.disabled = disabled;
+  const versionUnknown = feedbackVersionUnknown(snapshot);
+  saveButton.disabled = disabled || versionUnknown;
+  sendButton.disabled = disabled || versionUnknown;
   reloadButton.disabled = disabled;
+  saveButton.title = versionUnknown
+    ? "This observation has no version metadata; reopen with a current gateway before saving."
+    : "";
   window.__orchTest.feedback = snapshot.loaded ? {
     key: snapshot.key,
     context: { ...snapshot.context },
@@ -1102,6 +1409,16 @@ function updateFeedbackLabels() {
     answer: snapshot.answer ? JSON.parse(JSON.stringify(snapshot.answer)) : null,
     text: snapshot.text,
     delivery: delivery,
+    latestVersion: snapshot.latestVersion === undefined ? null : snapshot.latestVersion,
+    externalChange: Boolean(snapshot.externalChange),
+    conflict: Boolean(snapshot.conflict),
+    versionKnown: !versionUnknown,
+    draft: {
+      text: (state.feedbackDraft[snapshot.key] || {}).text || "",
+      dirty: Boolean((state.feedbackDraft[snapshot.key] || {}).dirty),
+      baseHash: (state.feedbackDraft[snapshot.key] || {}).baseHash || null,
+      history: ((state.feedbackDraft[snapshot.key] || {}).history || []).length,
+    },
   } : null;
 }
 
@@ -1114,29 +1431,52 @@ function renderFeedback(node, status) {
       context: { ...observation.context },
       document: observation.document ? { ...observation.document } : null,
       answer: observation.answer,
+      latestVersion: observation.latest_answer_version === undefined
+        ? undefined : observation.latest_answer_version,
+      versionReported: Object.prototype.hasOwnProperty.call(
+        observation, "latest_answer_version"),
       text: "",
       loaded: false,
       loading: false,
       stale: false,
+      externalChange: false,
+      conflict: false,
+      versionKnown: observation.latest_answer_version !== undefined
+        || Boolean(observation.answer),
       notice: "",
     };
   } else {
     state.feedback.context = { ...observation.context };
-    // Status is authoritative for the gate, but never let an older observation
-    // roll back a newer save made by this open editor.
-    if (observation.answer && (!state.feedback.answer
-        || observation.answer.answer_version > state.feedback.answer.answer_version)) {
-      state.feedback.answer = observation.answer;
-      state.feedback.document = observation.document;
+    // Status is authoritative for the gate, but a newer save made by this open
+    // editor must never be rolled back by an older observation or a late reply.
+    if (observation.answer) {
+      if (!state.feedback.answer
+          || observation.answer.answer_version >= state.feedback.answer.answer_version) {
+        state.feedback.answer = observation.answer;
+        if (observation.document) state.feedback.document = observation.document;
+      }
     }
+    if (observation.latest_answer_version !== undefined) {
+      const observed = observation.latest_answer_version;
+      const current = state.feedback.latestVersion;
+      if (observed !== null && (current === null || current === undefined
+          || observed > current)) {
+        state.feedback.latestVersion = observed;
+      } else if (observed === null && current === undefined) {
+        state.feedback.latestVersion = null;
+      }
+      state.feedback.versionReported = true;
+      state.feedback.versionKnown = true;
+    }
+    if (observation.answer) state.feedback.versionKnown = true;
     if (!state.feedback.document && observation.document) {
       state.feedback.document = { ...observation.document };
     }
   }
   document.getElementById("feedback-panel").hidden = false;
   const editor = feedbackEditor();
-  const draft = state.feedbackDraft[key];
-  if (draft && draft.dirty) {
+  const draft = feedbackDraftFor(key);
+  if (draft.dirty) {
     editor.value = draft.text;
   } else if (state.feedback.loaded) {
     editor.value = state.feedback.text;
@@ -1148,52 +1488,106 @@ function renderFeedback(node, status) {
     editor.value = "";
   }
   setFeedbackNotice(state.feedback.notice, state.feedback.noticeKind);
+  feedbackSetConflict(state.feedback.conflict);
   updateFeedbackLabels();
   if (!state.feedback.loaded && !state.feedback.loading) {
     loadFeedback(key);
   }
 }
 
-async function loadFeedback(key, options = {}) {
+async function loadFeedback(key) {
   const snapshot = state.feedback;
   if (!snapshot || snapshot.key !== key || snapshot.loading) return;
   if (!state.run) return;
   snapshot.loading = true;
   const token = state.feedbackRequestToken + 1;
   state.feedbackRequestToken = token;
+  const epoch = state.feedbackEpoch;
   const runId = state.run.id;
   try {
     const response = await gateway("feedback.get", { context: snapshot.context },
       { runId, revision: null });
-    if (token !== state.feedbackRequestToken || !state.feedback
-        || state.feedback.key !== key) return;
+    if (token !== state.feedbackRequestToken || epoch !== state.feedbackEpoch
+        || !state.feedback || state.feedback.key !== key) return;
     if (!state.run || state.run.id !== runId) return;
     const result = response.result;
-    state.feedback.document = result.document ? { ...result.document } : null;
-    state.feedback.answer = result.answer || null;
-    state.feedback.text = result.text || "";
-    state.feedback.loaded = true;
-    state.feedback.loading = false;
-    state.feedback.stale = false;
-    const draft = state.feedbackDraft[key];
-    const editor = feedbackEditor();
-    if (editor && !(draft && draft.dirty)) editor.value = state.feedback.text;
-    if (!result.document) {
-      setFeedbackNotice(
-        "No canonical testing-feedback document exists yet. The first save starts version 1 and is independent of model capability.",
-        "hint");
-    } else if (!result.answer) {
-      setFeedbackNotice(
-        "The canonical testing-feedback document is loaded; no version has been saved for this exact gate yet.",
-        "hint");
-    } else {
-      setFeedbackNotice("");
+    const draft = feedbackDraftFor(key);
+    const previousText = snapshot.text;
+    snapshot.document = result.document ? { ...result.document } : null;
+    snapshot.answer = result.answer || null;
+    snapshot.text = result.text || "";
+    // Recovery metadata is independent of whether the saved answer still
+    // matches the external bytes; a null answer must not erase the version.
+    const reported = Object.prototype.hasOwnProperty.call(result, "latest_answer_version");
+    const reportedVersion = reported ? result.latest_answer_version : undefined;
+    snapshot.versionReported = reported;
+    snapshot.versionKnown = reported || Boolean(snapshot.answer);
+    if (reportedVersion !== undefined && reportedVersion !== null) {
+      snapshot.latestVersion = reportedVersion;
+    } else if (snapshot.answer) {
+      snapshot.latestVersion = snapshot.answer.answer_version;
+    } else if (reported) {
+      snapshot.latestVersion = null;
+    } else if (snapshot.latestVersion === undefined) {
+      snapshot.latestVersion = null;
     }
+    const currentVersion = snapshot.answer ? snapshot.answer.answer_version : null;
+    snapshot.externalChange = Boolean(snapshot.document) && !snapshot.answer
+      && snapshot.latestVersion !== null && snapshot.latestVersion !== undefined;
+    snapshot.loaded = true;
+    snapshot.loading = false;
+    snapshot.stale = false;
+    const editor = feedbackEditor();
+    if (draft.dirty) {
+      const diverged = draft.text !== snapshot.text;
+      snapshot.conflict = diverged;
+      if (editor) editor.value = draft.text;
+      if (diverged) {
+        draft.baseHash = draft.baseHash || feedbackObservedHash(snapshot);
+        feedbackSetConflict(true);
+        setFeedbackNotice(
+          "The canonical document changed outside this editor. Your draft is retained and has not been overwritten; choose explicitly keep or replace below.",
+          "warn");
+      } else if (snapshot.externalChange) {
+        setFeedbackNotice(
+          `The saved version no longer matches the external bytes (latest saved ${currentVersion === null ? "version " + snapshot.latestVersion : "version " + currentVersion}). Save writes your reviewed text as a new version; Reload never creates history.`,
+          "warn");
+      }
+    } else {
+      snapshot.conflict = false;
+      draft.text = snapshot.text;
+      if (editor) editor.value = snapshot.text;
+      if (!result.document) {
+        setFeedbackNotice(
+          "No canonical testing-feedback document exists yet. The first save starts version 1 and is independent of model capability.",
+          "hint");
+      } else if (snapshot.externalChange) {
+        setFeedbackNotice(
+          `The canonical document changed outside this editor; the saved version (${snapshot.latestVersion}) is retained separately. Save writes the editor text as a new version after review.`,
+          "warn");
+      } else if (!result.answer) {
+        setFeedbackNotice(
+          "The canonical testing-feedback document is loaded; no version has been saved for this exact gate yet.",
+          "hint");
+      } else if (!reported) {
+        setFeedbackNotice(
+          "This observation predates version recovery metadata. The matching saved version is usable, but reopen with a current gateway before first creation or external-edit recovery.",
+          "hint");
+      } else {
+        setFeedbackNotice("");
+      }
+    }
+    if (feedbackVersionUnknown(snapshot)) {
+      setFeedbackNotice(
+        "This observation reports no latest saved version for an existing document. Saving a null prior version could repeat a stale loop, so Save and Send stay disabled until a current gateway observation is available. No version was written.",
+        "warn");
+    }
+    feedbackSetConflict(snapshot.conflict);
     updateFeedbackLabels();
     window.__orchTest.feedbackLoadedKey = key;
   } catch (error) {
-    if (token !== state.feedbackRequestToken || !state.feedback
-        || state.feedback.key !== key) return;
+    if (token !== state.feedbackRequestToken || epoch !== state.feedbackEpoch
+        || !state.feedback || state.feedback.key !== key) return;
     state.feedback.loading = false;
     const code = error && error.error ? String(error.error.code) : "error";
     window.__orchTest.lastFeedbackError = code;
@@ -1214,11 +1608,19 @@ async function saveFeedback() {
   const snapshot = state.feedback;
   if (!snapshot || state.feedbackBusy) return null;
   if (!state.run) return null;
+  if (feedbackVersionUnknown(snapshot)) {
+    setFeedbackNotice(
+      "Save is unavailable: this observation has no latest saved version for an existing document. Reopen with a current gateway observation; no null-version retry is attempted.",
+      "warn");
+    return null;
+  }
   const editor = feedbackEditor();
   const value = editor ? editor.value : "";
-  const expected = snapshot.document && snapshot.document.sha256
-    ? snapshot.document.sha256 : "0".repeat(64);
-  const prior = snapshot.answer ? snapshot.answer.answer_version : null;
+  const expected = feedbackObservedHash(snapshot) || "0".repeat(64);
+  // The prior version is context-local durable history, never merely the
+  // presence of an answer whose hash happens to match the current bytes.
+  const prior = snapshot.latestVersion === undefined ? null : snapshot.latestVersion;
+  const epoch = state.feedbackEpoch;
   state.feedbackBusy = true;
   updateFeedbackLabels();
   try {
@@ -1228,19 +1630,26 @@ async function saveFeedback() {
       expected_document_sha256: expected,
       prior_answer_version: prior,
     }, { runId: state.run.id, revision: state.revision });
+    if (epoch !== state.feedbackEpoch) return null;
     if (!state.feedback || state.feedback.key !== snapshot.key) return null;
     const answer = response.result.answer;
     state.feedback.answer = answer;
     state.feedback.document = answer.document || state.feedback.document;
     state.feedback.text = value;
+    state.feedback.latestVersion = answer.answer_version;
+    state.feedback.versionReported = true;
+    state.feedback.versionKnown = true;
     state.feedback.loaded = true;
     state.feedback.stale = false;
+    state.feedback.externalChange = false;
+    state.feedback.conflict = false;
     if (response.revision) state.revision = response.revision;
-    const draft = state.feedbackDraft[snapshot.key];
-    if (draft) {
-      draft.text = value;
-      draft.dirty = false;
-    }
+    const draft = feedbackDraftFor(snapshot.key);
+    draft.text = value;
+    draft.dirty = false;
+    draft.baseHash = feedbackObservedHash(state.feedback);
+    draft.baseVersion = answer.answer_version;
+    feedbackSetConflict(false);
     setFeedbackNotice(
       `Saved version ${answer.answer_version} with delivery ${answer.delivery.state}. Saving is not submission, acceptance or execution approval.`,
       "ok");
@@ -1253,15 +1662,16 @@ async function saveFeedback() {
     };
     return answer;
   } catch (error) {
+    if (epoch !== state.feedbackEpoch) return null;
     if (!state.feedback || state.feedback.key !== snapshot.key) return null;
     const code = error && error.error ? String(error.error.code) : "error";
     const message = error && error.message ? error.message : "The feedback could not be saved.";
-    const draft = state.feedbackDraft[snapshot.key];
-    if (draft) draft.dirty = true;
+    const draft = feedbackDraftFor(snapshot.key);
+    draft.dirty = true;
     if (code === "stale_document" || code === "stale_revision") {
       state.feedback.stale = true;
       setFeedbackNotice(
-        `${code}: ${message}. Reload feedback before saving again; the unsaved draft is retained and nothing was approved or advanced.`,
+        `${code}: ${message}. Reload feedback to refresh the observed hash and latest saved version; the unsaved draft is retained and nothing was approved or advanced.`,
         "warn");
     } else {
       setFeedbackNotice(`${code}: ${message}. The draft is retained; no model turn or lifecycle change occurred.`, "warn");
@@ -1297,14 +1707,26 @@ async function sendFeedback() {
   const snapshot = state.feedback;
   if (!snapshot || state.feedbackSubmitting) return;
   if (!state.run) return;
+  if (feedbackVersionUnknown(snapshot)) {
+    setFeedbackNotice(
+      "Send is unavailable: no latest saved version is reported for the existing document, so an exact durable version cannot be bound. Reopen with a current gateway observation; nothing was sent.",
+      "warn");
+    return;
+  }
+  const epoch = state.feedbackEpoch;
   state.feedbackSubmitting = true;
   updateFeedbackLabels();
   try {
     const editor = feedbackEditor();
     const value = editor ? editor.value : "";
-    const changed = !snapshot.answer || value !== snapshot.answer.raw_response;
+    // Send after external divergence must never deliver the older matching
+    // bytes; changed text is saved as a new version first, then only that exact
+    // version is submitted.
+    const changed = !snapshot.answer || snapshot.externalChange
+      || value !== snapshot.answer.raw_response;
     if (changed) {
       const saved = await saveFeedback();
+      if (epoch !== state.feedbackEpoch) return;
       if (!saved) return;
     }
     const answer = state.feedback.answer;
@@ -1316,6 +1738,7 @@ async function sendFeedback() {
     try {
       conversationId = await ensureFeedbackConversation(state.feedback);
     } catch (error) {
+      if (epoch !== state.feedbackEpoch) return;
       const code = error && error.error ? String(error.error.code) : "error";
       const message = error && error.message ? error.message : "No testing-feedback conversation is available.";
       setFeedbackNotice(
@@ -1330,10 +1753,12 @@ async function sendFeedback() {
         answer_version: answer.answer_version,
         conversation_id: conversationId,
       }, { runId: state.run.id, revision: state.revision });
+      if (epoch !== state.feedbackEpoch) return;
       if (!state.feedback || state.feedback.key !== snapshot.key) return;
       const result = response.result;
       if (result.answer) {
         state.feedback.answer = result.answer;
+        state.feedback.latestVersion = result.answer.answer_version;
         if (result.answer.document) state.feedback.document = result.answer.document;
       }
       if (response.revision) state.revision = response.revision;
@@ -1350,9 +1775,11 @@ async function sendFeedback() {
         version: result.answer.answer_version,
         delivery: result.answer.delivery.state,
         conversation: result.conversation ? result.conversation.id : null,
+        answerVersion: answer.answer_version,
       };
       updateFeedbackLabels();
     } catch (error) {
+      if (epoch !== state.feedbackEpoch) return;
       const code = error && error.error ? String(error.error.code) : "error";
       const message = error && error.message ? error.message : "The feedback could not be submitted.";
       if (code === "input_busy") {
@@ -1360,8 +1787,10 @@ async function sendFeedback() {
           `input_busy: ${message}. Version ${answer.answer_version} remains saved and unchanged; no concurrent turn is promised.`,
           "warn");
       } else if (code === "stale_revision" || code === "stale_document") {
+        // A stale submission is no longer eligible; refresh observation rather
+        // than replaying the old version against changed bytes.
         setFeedbackNotice(
-          `${code}: ${message}. Reload feedback; the saved version and draft are retained and nothing was approved or advanced.`,
+          `${code}: ${message}. Reload feedback to refresh the hash and version; the saved version and draft are retained and nothing was approved or advanced.`,
           "warn");
       } else {
         setFeedbackNotice(`${code}: ${message}. The saved version is unchanged.`, "warn");
@@ -1370,20 +1799,27 @@ async function sendFeedback() {
       updateFeedbackLabels();
     }
   } finally {
-    state.feedbackSubmitting = false;
-    updateFeedbackLabels();
+    if (epoch === state.feedbackEpoch) {
+      state.feedbackSubmitting = false;
+      updateFeedbackLabels();
+    }
   }
 }
 
 async function reloadFeedback() {
   const snapshot = state.feedback;
   if (!snapshot) return;
+  // Invalidate every outstanding older read, save or submit result; a late
+  // reply for the previous observation can never populate this editor.
+  state.feedbackEpoch += 1;
+  state.feedbackRequestToken += 1;
+  state.feedbackSubmitting = false;
+  state.feedbackBusy = false;
   snapshot.loaded = false;
   snapshot.loading = false;
   snapshot.stale = false;
   await loadFeedback(snapshot.key);
 }
-
 
 function showOutputViewerMessage(message) {
   const viewer = document.getElementById("node-output-viewer");
@@ -2288,13 +2724,18 @@ function bind() {
   document.getElementById("feedback-save").addEventListener("click", saveFeedback);
   document.getElementById("feedback-send").addEventListener("click", sendFeedback);
   document.getElementById("feedback-reload").addEventListener("click", reloadFeedback);
+  document.getElementById("feedback-keep-draft").addEventListener("click", keepFeedbackDraft);
+  document.getElementById("feedback-replace-canonical").addEventListener("click", replaceFeedbackWithCanonical);
+  document.getElementById("feedback-restore-draft").addEventListener("click", restoreFeedbackDraft);
   document.getElementById("feedback-editor").addEventListener("input", (event) => {
     if (!state.feedback) return;
     const value = event.currentTarget.value;
-    state.feedbackDraft[state.feedback.key] = {
-      text: value,
-      dirty: value !== state.feedback.text,
-    };
+    const draft = feedbackDraftFor(state.feedback.key);
+    draft.text = value;
+    draft.dirty = value !== state.feedback.text;
+    if (draft.dirty && draft.baseHash === undefined) {
+      draft.baseHash = feedbackObservedHash(state.feedback);
+    }
   });
   document.getElementById("approval-button").addEventListener("click", approvalStep);
   document.getElementById("plan-action").addEventListener("click", showPlan);
