@@ -16,6 +16,10 @@ REPORTED_REQUIREMENT = (
     "/home/example/project/feature_requirement/"
     "20261026_redis_live_session_chart.md")
 REPORTED_SLUG = "20261026-redis-live-session-chart"
+WATCH_COLUMNS = [
+    "Agent", "Status", "Attempt", "Provider", "Model", "Elapsed",
+    "Last activity (local)", "Checks", "Output",
+]
 
 
 def chrome_executable() -> str | None:
@@ -27,8 +31,9 @@ def chrome_executable() -> str | None:
 
 
 def prepare_environment(monkeypatch, *, fail_operation=None, status_case=None,
-                        watch_text=None, requirement_path=None, extra_slugs=None,
-                        fail_once=None, tmp_path=None):
+                        requirement_path=None, extra_slugs=None,
+                        fail_once=None, status_file=None,
+                        mutate_on_refresh=False):
     if fail_operation:
         monkeypatch.setenv("ORCH_FAKE_FAIL_OPERATION", fail_operation)
     else:
@@ -37,13 +42,7 @@ def prepare_environment(monkeypatch, *, fail_operation=None, status_case=None,
         monkeypatch.setenv("ORCH_FAKE_STATUS_CASE", status_case)
     else:
         monkeypatch.delenv("ORCH_FAKE_STATUS_CASE", raising=False)
-    if watch_text is not None:
-        assert tmp_path is not None
-        path = tmp_path / "watch.txt"
-        path.write_text(watch_text, encoding="utf-8")
-        monkeypatch.setenv("ORCH_FAKE_WATCH_TEXT_FILE", str(path))
-    else:
-        monkeypatch.delenv("ORCH_FAKE_WATCH_TEXT_FILE", raising=False)
+    monkeypatch.delenv("ORCH_FAKE_WATCH_TEXT_FILE", raising=False)
     if requirement_path:
         monkeypatch.setenv("ORCH_FAKE_REQUIREMENT_PATH", requirement_path)
     else:
@@ -56,19 +55,30 @@ def prepare_environment(monkeypatch, *, fail_operation=None, status_case=None,
         monkeypatch.setenv("ORCH_FAKE_FAIL_ONCE", fail_once)
     else:
         monkeypatch.delenv("ORCH_FAKE_FAIL_ONCE", raising=False)
+    if status_file:
+        monkeypatch.setenv("ORCH_FAKE_STATUS_FILE", str(status_file))
+    else:
+        monkeypatch.delenv("ORCH_FAKE_STATUS_FILE", raising=False)
+    if mutate_on_refresh:
+        monkeypatch.setenv("ORCH_FAKE_WATCH_MUTATE_ON_REFRESH", "1")
+    else:
+        monkeypatch.delenv("ORCH_FAKE_WATCH_MUTATE_ON_REFRESH", raising=False)
 
 
 def run_scenario(harness, scenario: str, tmp_path: Path, monkeypatch,
                  fail_operation: str | None = None, status_case: str | None = None,
-                 watch_text: str | None = None, requirement_path: str | None = None,
-                 extra_slugs: str | None = None, fail_once: str | None = None) -> dict:
+                 requirement_path: str | None = None,
+                 extra_slugs: str | None = None, fail_once: str | None = None,
+                 status_file: Path | None = None,
+                 mutate_on_refresh: bool = False) -> dict:
     chrome = chrome_executable()
     if chrome is None:
         pytest.skip("Chrome/Chromium headless prerequisite is not installed")
     prepare_environment(
         monkeypatch, fail_operation=fail_operation, status_case=status_case,
-        watch_text=watch_text, requirement_path=requirement_path,
-        extra_slugs=extra_slugs, fail_once=fail_once, tmp_path=tmp_path)
+        requirement_path=requirement_path, extra_slugs=extra_slugs,
+        fail_once=fail_once, status_file=status_file,
+        mutate_on_refresh=mutate_on_refresh)
     user_data = tmp_path / f"chrome-{scenario}"
     user_data.mkdir()
     url = f"{harness.base_url}/harness/runtime.html?scenario={scenario}"
@@ -97,6 +107,44 @@ def node_ids(gateway_v1_graph_cases, role: str) -> list[str]:
     return [node["id"] for node in gateway_v1_graph_cases[role]["response"]["result"]["nodes"]]
 
 
+def _plain(value):
+    if isinstance(value, dict) or hasattr(value, "items"):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return value
+
+
+def derived_unequal_case(gateway_v1_graph_cases) -> dict:
+    """A deeper fork branch built on the shared fork/join snapshot.
+
+    The node shape and identifiers follow the shared golden case; only one
+    evidence-valid extra attempt and the join's prerequisite list are added, so
+    the browser geometry can be exercised with unequal branch depths without
+    inventing a private result shape.
+    """
+    case = _plain(gateway_v1_graph_cases["fork_join"])
+    nodes = case["response"]["result"]["nodes"]
+    extra = {
+        "attempt_id": "a1b",
+        "completed_at": "2026-11-16T00:01:00+00:00",
+        "id": "attempt-review-a1b",
+        "kind": "attempt",
+        "output_refs": [],
+        "parent_id": "stage-plan",
+        "predecessor_ids": ["attempt-review-a1"],
+        "stage": "REVIEW",
+        "started_at": "2026-11-16T00:00:00+00:00",
+        "state": "complete",
+        "visit_id": "attempt-review-a1b",
+    }
+    nodes.insert(2, extra)
+    for node in nodes:
+        if node["id"] == "stage-review-1":
+            node["predecessor_ids"] = ["attempt-review-a1b", "attempt-review-a2"]
+    return case["response"]["result"]
+
+
 def test_ui_shell_vertical_graph_selection_next_and_legacy_refresh(
         ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
     payload = run_scenario(ui_server, "shell", tmp_path, monkeypatch,
@@ -113,15 +161,42 @@ def test_ui_shell_vertical_graph_selection_next_and_legacy_refresh(
         "stage-review-1", "stage-prepare-1", "placeholder-merge"]
 
 
-def test_fork_join_dom_graph_uses_shared_snapshot(ui_server, tmp_path, monkeypatch,
-                                                  gateway_v1_graph_cases):
-    run_scenario(ui_server, "graph_fork_join", tmp_path, monkeypatch,
-                 status_case="fork_join")
+def test_fork_join_dom_draws_measured_connectors(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    payload = run_scenario(ui_server, "graph_fork_join", tmp_path, monkeypatch,
+                           status_case="fork_join")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "fork branches sit side by side on one row",
+        "join sits below both branches",
+        "join is horizontally between its branch centers",
+        "visible directed connector count matches evidence edges",
+        "each connector starts at a measured predecessor bottom",
+        "arrow marker definition is present",
+        "no timeline node overlaps",
+        "narrow layout scrolls horizontally instead of flattening causality",
+    ):
+        assert expected in names
     nodes = gateway_v1_graph_cases["fork_join"]["response"]["result"]["nodes"]
     by_id = {node["id"]: node for node in nodes}
     assert list(by_id["stage-review-1"]["predecessor_ids"]) == [
         "attempt-review-a1", "attempt-review-a2"]
     assert list(by_id["attempt-review-a1"]["predecessor_ids"]) == ["stage-plan"]
+
+
+def test_unequal_depth_parallel_branches_converge(ui_server, tmp_path, monkeypatch,
+                                                  gateway_v1_graph_cases):
+    status_file = tmp_path / "unequal-status.json"
+    status_file.write_text(
+        json.dumps(derived_unequal_case(gateway_v1_graph_cases)), encoding="utf-8")
+    payload = run_scenario(ui_server, "graph_unequal", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "branch with an extra node runs deeper" in names
+    assert "extra node stays in its branch lane" in names
+    assert "unequal branches converge on the shared join" in names
+    assert "six evidence connectors are drawn" in names
+    assert "frontier has no fabricated successor" in names
 
 
 def test_retry_and_legacy_graphs_use_shared_snapshots(ui_server, tmp_path, monkeypatch,
@@ -141,13 +216,62 @@ def test_node_selection_visibility_across_current_and_history(ui_server, tmp_pat
     run_scenario(ui_server, "node_interaction_planner", tmp_path, monkeypatch)
 
 
-def test_watch_preview_zero_five_and_more_than_five_lines(ui_server, tmp_path,
-                                                          monkeypatch):
-    run_scenario(ui_server, "watch_zero", tmp_path, monkeypatch, watch_text="")
-    five = "\n".join(f"watch-line-{index}" for index in range(1, 6))
-    run_scenario(ui_server, "watch_five", tmp_path, monkeypatch, watch_text=five)
-    seven = "\n".join(f"watch-line-{index}" for index in range(1, 8))
-    run_scenario(ui_server, "watch_seven", tmp_path, monkeypatch, watch_text=seven)
+def test_detail_and_status_layout_independent_scrolling(ui_server, tmp_path, monkeypatch):
+    payload = run_scenario(ui_server, "status_panel", tmp_path, monkeypatch,
+                           status_case="fork_join")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "node detail is to the right of the bounded timeline",
+        "timeline does not take the whole width",
+        "status panel is collapsed at first",
+        "expanded status is capped at a quarter of the viewport",
+        "timeline height is not consumed by the floating status",
+        "narrow layout keeps horizontal graph scrolling",
+    ):
+        assert expected in names
+
+
+@pytest.mark.parametrize(("fixture_role", "status_case", "scenario", "expected_lines"), [
+    ("empty_output", "watch_empty", "watch_zero", 0),
+    ("five_lines", "watch_five_lines", "watch_five", 5),
+    ("over_five_lines", "watch_over_five_lines", "watch_over", 8),
+])
+def test_watch_table_output_previews_and_frozen_overlay(
+        ui_server, tmp_path, monkeypatch, gateway_v1_watch_cases,
+        fixture_role, status_case, scenario, expected_lines):
+    payload = run_scenario(ui_server, scenario, tmp_path, monkeypatch,
+                           status_case=status_case)
+    snapshot = gateway_v1_watch_cases[fixture_role]["response"]["result"]["watch_snapshot"]
+    assert list(snapshot["columns"]) == WATCH_COLUMNS
+    assert payload["results"]
+    if expected_lines == 8:
+        text = snapshot["rows"][0]["cells"][-1]
+        assert len(text.split("\n")) == 8
+    if status_case == "watch_over_five_lines":
+        names = {item["name"] for item in payload["results"] if item["ok"]}
+        assert "long output preview uses at most five lines including the marker" in names
+        assert "refresh cannot mutate the frozen overlay" in names
+        assert "pointer movement into the overlay keeps it open" in names
+        assert "Escape closes the overlay" in names
+
+
+def test_legacy_status_labels_watch_table_unavailable(ui_server, tmp_path, monkeypatch):
+    payload = run_scenario(ui_server, "watch_unavailable", tmp_path, monkeypatch,
+                           status_case="legacy")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "legacy snapshot labels the watch table unavailable" in names
+    assert "no invented table rows for a legacy snapshot" in names
+
+
+def test_overlay_stays_frozen_while_table_refreshes(ui_server, tmp_path, monkeypatch):
+    payload = run_scenario(ui_server, "overlay_refresh", tmp_path, monkeypatch,
+                           status_case="watch_over_five_lines",
+                           mutate_on_refresh=True)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "frozen overlay was not mutated by refresh" in names
+    assert "table reflects a later observation" in names
+    assert "reopened overlay uses the fresh observation" in names
+    assert "refresh never advances the workflow" in names
 
 
 def test_elapsed_policy_with_deterministic_clock(ui_server, tmp_path, monkeypatch):

@@ -30,27 +30,46 @@ New Development uses the native Fedora picker for the project folder and the
 requirement Markdown, then offers Start planning Q&A. It does not substitute a browser
 directory tree or file upload for the native picker.
 
-Within a development, the timeline is a top-to-bottom causal graph rather than a row
-of cards. A vertical axis carries directed arrows between nodes, and the display shows
-actual stage visits, attempts, retries, failures and interruptions. Forked work sits
-side by side on the axis and joins are marked explicitly; a retry visibly follows its
-own failed attempt instead of an unrelated neighbour. When causal evidence is missing
-from older records, the gap is labelled as unavailable and is not linked by array
-position. Future placeholders are grey, completed work is green, active work is blue,
+Within a development, the timeline is a connected top-to-bottom causal graph rather
+than a flat list of cards. Nodes are measured boxes placed in causal ranks: an arrow
+is drawn from the bottom of each evidenced predecessor to the top of its successor,
+with a visible arrowhead. Parallel branches sit side by side on the same rank, may
+have different depths, and converge visibly on the later shared node. Retries follow
+their own failed attempt instead of an unrelated neighbour. When causal evidence is
+missing from older records, the gap is labelled as unavailable, the node is not
+linked by array position and no branch is invented. Future placeholders are kept
+separate from the evidenced graph and never gain a fabricated successor or edge.
+
+The timeline occupies a bounded left column; selecting a node opens its detail and
+interaction area in the right column. The graph scrolls horizontally when the panel is
+narrow instead of flattening causality, and the timeline scrolls independently of the
+detail. At a narrow browser width the detail moves below the graph so it stays
+reachable. Future placeholders are grey, completed work is green, active work is blue,
 failed or interrupted work is orange and human-action gates are red. Every node also
 states its condition in text, so colour is never the only signal.
 
-Selecting a node opens that node's retained activity and output references. Selecting
+Selecting a node shows that node's retained activity and output references. Selecting
 an earlier node pins that historical view; the Return action resumes the current node,
-and refresh never silently follows history. Chat, Save and Send appear only when the
-selected current node is the planner or a human-feedback node that accepts input.
-Other agent nodes show their permitted activity and output without input controls, and
-no unrelated stream stays visible.
+and refresh never silently follows history or drops the selected node. Chat, Save and
+Send appear only when the selected current node is the planner or a human-feedback node
+that accepts input. Other agent nodes show their permitted activity and output without
+input controls, and no unrelated stream stays visible.
 
-The development name carries an auto-updating status label. Its preview uses the watch
-output and shows at most five logical lines; longer output ends with a visible
-truncation marker and the complete text stays available in an expandable section.
-Refresh is off by default, runs every second when started, and only observes status.
+The development name carries an auto-updating status label. A floating status control
+parks at the bottom of the page, collapsed to a single button at first, so the timeline
+keeps its height. Expanding it shows the structured watch table and caps the whole
+panel at one quarter of the viewport; the timeline stays independently scrollable
+behind it. Refresh is off by default, observes the watch once per second when started,
+and only reads status; it never advances the workflow.
+
+The watch table uses the shared watch columns and rows rather than parsing terminal
+text. Each agent's output cell shows at most five preview lines including a truncation
+marker when more exists, while the complete permitted observation is retained for that
+cell. Hovering or focusing the cell opens a fixed overlay containing that captured
+observation; later refreshes and graph rerenders cannot change the open overlay, so it
+can be inspected, selected and copied. Moving the pointer into the overlay keeps it
+open, and Escape or leaving closes it. Reopening captures a fresh observation. The
+ordinary complete console watch text remains available in an expandable section.
 
 Next appears under the current selected node only when the authoritative next action
 is enabled. Completed, historical, placeholder and blocked nodes never offer an
@@ -138,9 +157,13 @@ change workflow state.
 The server is a custom loopback handler. It binds loopback addresses only, checks its
 local token and strict host and origin expectations on both gateway routes, limits
 request size, sends no-store responses and serves a fixed asset whitelist rather than a
-directory tree. There is no elevation, no arbitrary shell endpoint and no general
-remote hosting claim. The client and broker separation is intended to allow a later
-approved LAN design, but this round serves loopback only.
+directory tree. When started, it prints the actual reachable loopback address and port,
+flushed before it begins serving, so a requested port of zero is reported with the
+allocated real port. The one-time access token is never printed or placed in the
+announcement or URL. A bind failure prints no success address. There is no elevation,
+no arbitrary shell endpoint and no general remote hosting claim. The client and broker
+separation is intended to allow a later approved LAN design, but this round serves
+loopback only.
 
 Streaming uses incremental JSON records over an HTTP response and a browser streaming
 reader, not WebSockets or server-sent events. A gap in retained history is shown as a
@@ -162,15 +185,19 @@ model catalogs, exact resume, fallback-with-retained-records, busy parking, cred
 redaction, retained exchange limits, real exit acknowledgment, native picker argument
 and cancellation behaviour, loopback token and origin rejection, gateway proxying and
 error mapping, safe Markdown rendering, and real Chrome DOM scenarios for the shell,
-vertical causal graph at narrow and wide widths, fork and join markers, retry and
-legacy-gap presentation, node selection and interaction visibility, pinned history
-across refresh, Next placement and request count, elapsed-time rules including the
-planner exception, zero/five/more-than-five line watch previews, collapse arrows and
+measured directed graph geometry with parallel fork lanes, unequal branch depths and a
+multi-edge join, retry and legacy-gap presentation without fabricated edges, node
+selection and interaction visibility, pinned history across graph rerenders, the
+left-graph/right-detail workspace, collapsed and quarter-height status panel,
+independent scrolling, the structured watch table with zero/five/more-than-five line
+output previews, frozen output overlay behaviour during refresh, Next placement and
+request count, elapsed-time rules including the planner exception, collapse arrows and
 panel resizing, global archive save and reload without a selected development,
-valid slug generation and collision handling, unchanged absolute paths, and retry
-identity reuse. Tests use stub adapters and golden gateway fixtures; no live or paid
-model call is made.
+valid slug generation and collision handling, unchanged absolute paths, retry
+identity reuse, and the announced real bound address for a zero or explicit port.
+Tests use stub adapters and golden gateway fixtures; no live or paid model call is
+made.
 
-No Windows UI verification is claimed from Fedora. Native desktop picker usability and
-the visual appearance of the page remain operator acceptance evidence rather than
-automated proof.
+No Windows UI verification is claimed from Fedora. Native desktop picker usability,
+native dialog appearance and the visible page on the operator desktop remain operator
+acceptance evidence rather than automated proof.
