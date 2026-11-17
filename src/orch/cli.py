@@ -831,7 +831,7 @@ def _require_revision(request, current: str) -> None:
     expected = request.expected_revision
     if request.operation in {"status.get", "conversation.attach", "conversation.history",
                              "files.read", "node.output.read", "audit.get",
-                             "cleanup.preview", "settings.get"}:
+                             "cleanup.preview", "settings.get", "feedback.get"}:
         if expected is not None:
             raise GatewayFault("validation", "invalid_request",
                                f"{request.operation} is a read and requires expected_revision null")
@@ -882,7 +882,8 @@ def _dispatch_operation(store: StateStore, request, entry, feature, state, resol
             closure = _closure(store, item["run_id"])
             developments.append(_status_with_watch(store, gateway_status(
                 run_state, events=store.events(item["run_id"]), feature=run_feature,
-                closure=closure, plan=Path(item["plan"]))).run.model_dump(mode="json"))
+                closure=closure, plan=Path(item["plan"]),
+                run_dir=store.run_dir(item["run_id"]))).run.model_dump(mode="json"))
         # The listing carries the observed registry authority so the browser can
         # issue a revision-checked creation without inventing a token.
         return {"developments": developments}, _registry_revision(store)
@@ -903,6 +904,14 @@ def _dispatch_operation(store: StateStore, request, entry, feature, state, resol
         return _gateway_answers_save(store, entry, params, resolution), None
     if operation == "answers.notify":
         return _gateway_answers_notify(store, entry, params, resolution), None
+    if operation == "feedback.get":
+        return _gateway_feedback_get(store, state, params), None
+    if operation == "feedback.save":
+        return _gateway_feedback_save(store, state, params, resolution), _run_revision_text(
+            store.load(state.run_id))
+    if operation == "feedback.submit":
+        return _gateway_feedback_submit(store, state, params, resolution), _run_revision_text(
+            store.load(state.run_id))
     if operation == "models.catalog":
         from orch.conversations import BrokerClient
         models = BrokerClient(
@@ -1023,7 +1032,8 @@ def _gateway_status_of(store, state, feature, entry=None):
         audit = None
     status = gateway_status(state, events=store.events(state.run_id), feature=feature,
                             closure=_closure(store, state.run_id), audit=audit,
-                            plan=Path(entry["plan"]) if entry else None)
+                            plan=Path(entry["plan"]) if entry else None,
+                            run_dir=store.run_dir(state.run_id))
     return _status_with_watch(store, status).model_dump(mode="json")
 
 
@@ -1058,7 +1068,7 @@ def _gateway_development_create(store: StateStore, params) -> tuple[dict, str]:
     feature, _ = read_markdown(Path(new_entry["plan"]) / "feature.md", FeatureSpec)
     status = _status_with_watch(store, gateway_status(
         state, events=store.events(state.run_id), feature=feature, closure=closure,
-        plan=Path(new_entry["plan"])))
+        plan=Path(new_entry["plan"]), run_dir=store.run_dir(state.run_id)))
     return {"run": status.run.model_dump(mode="json")}, _registry_revision(store)
 
 
@@ -1227,20 +1237,373 @@ def _broker_client(store: StateStore, resolution: ConfigResolution | None):
     return BrokerClient(store.data_dir, secret_values=_configured_secrets(resolution))
 
 
+def _feedback_gate(store: StateStore, state, context) -> dict:
+    """Resolve the exact current gate and refuse any stale context before effects."""
+    from orch.reporting import human_test_gate
+
+    gate = human_test_gate(state, store.events(state.run_id))
+    if gate is None:
+        raise GatewayFault("validation", "invalid_request",
+                           "no evidenced current human-test gate for this run")
+    requested = context.model_dump(mode="json")
+    if any(requested.get(key) != gate[key]
+           for key in ("node_id", "visit_id", "candidate_sha", "cycle")):
+        raise GatewayFault(
+            "conflict", "stale_revision",
+            "feedback context does not match the current human-test gate",
+            retryable=True)
+    return gate
+
+
+def _feedback_data(store: StateStore, run_id: str) -> dict:
+    from orch.reporting import load_feedback_record
+
+    return load_feedback_record(store.run_dir(run_id))
+
+
+def _write_feedback_data(store: StateStore, run_id: str, data: dict) -> None:
+    from orch.reporting import feedback_record_path
+
+    atomic_write(feedback_record_path(store.run_dir(run_id)),
+                 json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False))
+
+
+def _feedback_entry(data: dict, gate: dict) -> dict:
+    from orch.reporting import feedback_context_key
+
+    contexts = data.setdefault("contexts", {})
+    entry = contexts.get(feedback_context_key(gate))
+    if not isinstance(entry, dict):
+        entry = {"context": dict(gate), "versions": [], "deliveries": {}}
+        contexts[feedback_context_key(gate)] = entry
+    entry.setdefault("context", dict(gate))
+    entry.setdefault("versions", [])
+    entry.setdefault("deliveries", {})
+    return entry
+
+
+def _persist_feedback_version(store: StateStore, state, gate: dict, text: str, *,
+                              expected_document_sha256: str,
+                              prior_answer_version: int | None,
+                              secrets: list[str]) -> dict:
+    """Write one versioned feedback document and return its saved answer.
+
+    The canonical document is replaced atomically with the complete editor
+    text. Earlier versions stay in the durable version store; a changed observed
+    hash or a non-latest prior version is refused before any file write.
+    """
+    import hashlib as _hashlib
+
+    from orch.contracts import redact_secrets
+    from orch.reporting import feedback_context_key, feedback_document_path
+
+    run_dir = store.run_dir(state.run_id)
+    document = feedback_document_path(run_dir)
+    with store.lock(f"feedback-{state.run_id}"):
+        data = _feedback_data(store, state.run_id)
+        entry = _feedback_entry(data, gate)
+        versions = entry["versions"]
+        latest = versions[-1]["answer_version"] if versions else None
+        current_hash = (_hashlib.sha256(document.read_bytes()).hexdigest()
+                        if document.is_file() else None)
+        if current_hash is None:
+            if expected_document_sha256 != "0" * 64:
+                raise GatewayFault("conflict", "stale_document",
+                                   "The feedback document does not exist")
+        elif expected_document_sha256 != current_hash:
+            raise GatewayFault("conflict", "stale_document",
+                               "feedback document changed since it was loaded",
+                               retryable=True)
+        if latest is None:
+            if prior_answer_version is not None:
+                raise GatewayFault("conflict", "stale_revision",
+                                   "no saved feedback version for this context",
+                                   retryable=True)
+        elif prior_answer_version != latest:
+            raise GatewayFault("conflict", "stale_revision",
+                               "feedback version is not the latest saved version",
+                               retryable=True)
+        scrubbed, reasons = redact_secrets(text, secrets)
+        new_state = store.load(state.run_id)
+        new_state = store.save(new_state)
+        atomic_write(document, scrubbed)
+        version = (latest or 0) + 1
+        answer = {
+            "question_id": "testing_feedback",
+            "answer_version": version,
+            "document": _gateway_ref(document),
+            "raw_response": scrubbed,
+            "redacted": bool(reasons),
+            "saved_revision": _run_revision_text(new_state),
+            "delivery": {"id": f"feedback-{feedback_context_key(gate)}-{version}",
+                         "state": "saved", "conversation_id": None},
+        }
+        versions.append(answer)
+        entry["context"] = dict(gate)
+        data["revision"] = int(data.get("revision", 0)) + 1
+        _write_feedback_data(store, state.run_id, data)
+        store.event(state.run_id, "feedback_saved", context=feedback_context_key(gate),
+                    version=version, document=str(document),
+                    redacted=bool(reasons))
+    return answer
+
+
+def _gateway_feedback_get(store: StateStore, state, params) -> dict:
+    from orch.reporting import feedback_document_path
+
+    gate = _feedback_gate(store, state, params.context)
+    data = _feedback_data(store, state.run_id)
+    entry = _feedback_entry(data, gate)
+    document = feedback_document_path(store.run_dir(state.run_id))
+    text = ""
+    document_ref = None
+    digest = None
+    if document.is_file():
+        import hashlib as _hashlib
+
+        raw = document.read_bytes()
+        text = raw.decode("utf-8")
+        digest = _hashlib.sha256(raw).hexdigest()
+        document_ref = {"path": str(document.resolve()), "sha256": digest}
+    answer = None
+    if document_ref is not None and entry["versions"]:
+        latest = dict(entry["versions"][-1])
+        if (latest.get("document") or {}).get("sha256") == digest:
+            latest["document"] = dict(document_ref)
+            answer = latest
+    return {"context": gate, "document": document_ref, "text": text,
+            "answer": answer}
+
+
+def _gateway_feedback_save(store: StateStore, state, params, resolution=None) -> dict:
+    gate = _feedback_gate(store, state, params.context)
+    answer = _persist_feedback_version(
+        store, state, gate, params.text,
+        expected_document_sha256=params.expected_document_sha256,
+        prior_answer_version=params.prior_answer_version,
+        secrets=_configured_secrets(resolution))
+    return {"context": gate, "answer": answer}
+
+
+def _feedback_conversation_record(store: StateStore, state, gate: dict,
+                                  conversation_id: str) -> dict:
+    from orch.conversations import ConversationBroker
+
+    try:
+        record = ConversationBroker(store.data_dir / "broker").load(conversation_id)
+    except (OSError, KeyError, ValueError, ContractError) as exc:
+        raise GatewayFault("validation", "invalid_request",
+                           f"Unknown conversation: {conversation_id}") from exc
+    if record.get("run_id") != state.run_id:
+        raise GatewayFault("validation", "invalid_request",
+                           "The conversation belongs to a different run")
+    if record.get("purpose") != "testing_feedback":
+        raise GatewayFault("validation", "invalid_request",
+                           "Send requires a testing-feedback conversation")
+    if record.get("role") != "planner":
+        raise GatewayFault("validation", "invalid_request",
+                           "Testing feedback requires a planner-capable conversation")
+    if record.get("feedback_context") != gate:
+        raise GatewayFault(
+            "conflict", "stale_revision",
+            "The conversation is bound to a different human-test gate",
+            retryable=True)
+    return record
+
+
+def _set_feedback_delivery(store: StateStore, run_id: str, gate: dict, version: int,
+                           *, state_name: str, conversation_id: str | None = None,
+                           conversation: dict | None = None) -> dict:
+
+    with store.lock(f"feedback-{run_id}"):
+        data = _feedback_data(store, run_id)
+        entry = _feedback_entry(data, gate)
+        answer = next((item for item in entry["versions"]
+                       if item.get("answer_version") == version), None)
+        if answer is None:
+            raise GatewayFault("validation", "invalid_request",
+                               f"No saved feedback version {version}")
+        answer["delivery"] = {
+            "id": answer["delivery"]["id"], "state": state_name,
+            "conversation_id": conversation_id,
+        }
+        entry["deliveries"][str(version)] = {
+            "state": state_name, "conversation_id": conversation_id,
+            "conversation": conversation,
+        }
+        data["revision"] = int(data.get("revision", 0)) + 1
+        _write_feedback_data(store, run_id, data)
+        return {"answer": dict(answer), "receipt": dict(entry["deliveries"][str(version)])}
+
+
+def _feedback_reread_notice(store: StateStore, run_id: str, answer: dict) -> Path:
+    import hashlib as _hashlib
+
+    from orch.reporting import feedback_document_path
+
+    document = feedback_document_path(store.run_dir(run_id))
+    digest = (_hashlib.sha256(document.read_bytes()).hexdigest()
+              if document.is_file() else "0" * 64)
+    notice = store.run_dir(run_id) / "testing-feedback-notification.md"
+    atomic_write(notice, (
+        "# Testing feedback submitted\n\n"
+        f"Version: {answer['answer_version']}\n\n"
+        f"Document: {document}\n\n"
+        f"SHA-256: {digest}\n\n"
+        "Reread the canonical testing-feedback document. Submission is not "
+        "delivery acceptance, execution approval or a lifecycle transition.\n"))
+    return notice
+
+
+def _gateway_feedback_submit(store: StateStore, state, params, resolution=None) -> dict:
+    from orch.reporting import feedback_context_key
+
+    gate = _feedback_gate(store, state, params.context)
+    data = _feedback_data(store, state.run_id)
+    entry = _feedback_entry(data, gate)
+    match = next((item for item in entry["versions"]
+                  if item.get("answer_version") == params.answer_version), None)
+    if match is None:
+        raise GatewayFault("validation", "invalid_request",
+                           f"No saved feedback version {params.answer_version}")
+    receipt = entry["deliveries"].get(str(params.answer_version)) or {}
+    if match["delivery"].get("state") == "submitted":
+        return {"context": gate, "answer": dict(match),
+                "conversation": receipt.get("conversation")}
+    if receipt.get("state") in {"pending", "unknown"}:
+        raise GatewayFault(
+            "interrupted", "operation_interrupted",
+            "feedback delivery is uncertain; reconcile before resending",
+            retryable=True)
+    if params.conversation_id is None:
+        return {"context": gate, "answer": dict(match), "conversation": None}
+    record = _feedback_conversation_record(store, state, gate, params.conversation_id)
+    if record.get("state") in {"busy", "exiting"}:
+        raise GatewayFault("conflict", "input_busy",
+                           "conversation is busy; saved feedback is unchanged",
+                           retryable=True)
+    if record.get("state") in {"exited", "failed", "interrupted"}:
+        raise GatewayFault("infrastructure", "capability_unavailable",
+                           "the testing-feedback conversation is no longer available")
+    _set_feedback_delivery(store, state.run_id, gate, params.answer_version,
+                           state_name="pending",
+                           conversation_id=params.conversation_id)
+    notice = f"{store.run_dir(state.run_id) / 'testing-feedback-notification.md'}"
+    message = (f"Testing feedback version {params.answer_version} is saved at the canonical "
+               f"document. Reread it before replying. A reread notice will be written to "
+               f"{notice}. Submission is not acceptance or approval.")
+    try:
+        sent = _broker_client(store, resolution).send(
+            params.conversation_id,
+            f"feedback-{feedback_context_key(gate)}-{params.answer_version}",
+            _redact_configured(message, _configured_secrets(resolution)))
+    except Exception as exc:
+        _set_feedback_delivery(store, state.run_id, gate, params.answer_version,
+                               state_name="unknown",
+                               conversation_id=params.conversation_id)
+        store.event(state.run_id, "feedback_delivery_uncertain",
+                    version=params.answer_version, reason=str(exc))
+        raise GatewayFault("interrupted", "operation_interrupted",
+                           "feedback delivery is uncertain; reconcile before resending",
+                           retryable=True) from exc
+    if sent.state != "accepted":
+        _set_feedback_delivery(store, state.run_id, gate, params.answer_version,
+                               state_name="unknown",
+                               conversation_id=params.conversation_id)
+        store.event(state.run_id, "feedback_delivery_uncertain",
+                    version=params.answer_version, reason=str(sent.state))
+        raise GatewayFault("interrupted", "operation_interrupted",
+                           "feedback delivery is uncertain; reconcile before resending",
+                           retryable=True)
+    view = _broker_client(store, resolution).attach(params.conversation_id)
+    conversation = _conversation_dict(view)
+    updated = _set_feedback_delivery(
+        store, state.run_id, gate, params.answer_version, state_name="submitted",
+        conversation_id=params.conversation_id, conversation=conversation)
+    _feedback_reread_notice(store, state.run_id, updated["answer"])
+    store.event(state.run_id, "feedback_submitted", version=params.answer_version,
+                conversation=params.conversation_id)
+    return {"context": gate, "answer": updated["answer"], "conversation": conversation}
+
+
+def _feedback_attempt_id(state, gate: dict) -> str:
+    raw = f"feedback-{state.run_id}-{gate['cycle']}-{gate['visit_id']}"
+    return re.sub(r"[^A-Za-z0-9_-]", "-", raw)
+
+
+def _feedback_resume_binding(store: StateStore, state, gate: dict,
+                             resume_id: str | None) -> None:
+    """Resume only a session already bound to this exact feedback gate."""
+    if not resume_id:
+        return
+
+    root = store.data_dir / "broker" / "conversations"
+    if not root.is_dir():
+        return
+    for path in sorted(root.glob("*.json")):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if record.get("adapter_session_id") != resume_id:
+            continue
+        if (record.get("run_id") != state.run_id
+                or record.get("purpose") != "testing_feedback"
+                or record.get("feedback_context") != gate):
+            raise GatewayFault(
+                "infrastructure", "capability_unavailable",
+                "the session is bound to another run, purpose or feedback gate")
+
+
+def _bind_conversation(store: StateStore, state, view, params, gate: dict | None,
+                       role: str) -> None:
+    """Persist the run/context/purpose binding on the broker conversation."""
+    from orch.conversations import ConversationBroker
+
+    broker = ConversationBroker(store.data_dir / "broker")
+    record = broker.load(view.id)
+    record["run_id"] = state.run_id
+    record["purpose"] = params.purpose
+    record["role"] = role
+    record["feedback_context"] = dict(gate) if gate else None
+    record["phase"] = state.phase
+    record["candidate_sha"] = (state.candidate or {}).get("sha")
+    record["cycle"] = state.round
+    broker.save(record)
+
+
 def _gateway_conversation_start(store, feature, state, params, resolution=None):
-    role = "planner" if params.purpose == "planning" else "worker"
-    model = feature.models.resolve(role)
-    plan = Path(state.workspace["feature_path"]) / ".plans" / state.slug
-    context = [str(path) for path in
-               (plan / "requirement.md", plan / "qa.md", plan / "discussion.md")
-               if path.is_file()]
-    attempt_id = f"conversation-{state.run_id}-{state.round}"
+    if params.purpose == "testing_feedback":
+        if params.feedback_context is None:
+            raise GatewayFault("validation", "invalid_request",
+                               "testing_feedback requires feedback_context")
+        gate = _feedback_gate(store, state, params.feedback_context)
+        _feedback_resume_binding(store, state, gate, params.resume_id)
+        role = "planner"
+        model = feature.models.resolve(role)
+        feedback_document = store.run_dir(state.run_id) / "testing-feedback.md"
+        plan_folder = (Path(state.workspace.get("feature_path", "")) / ".plans"
+                       / state.slug)
+        context = [str(path) for path in (
+            feedback_document, plan_folder / "requirement.md", plan_folder / "plan.md")
+            if path.is_file()]
+        attempt_id = _feedback_attempt_id(state, gate)
+    else:
+        gate = None
+        role = "planner"
+        model = feature.models.resolve(role)
+        plan = Path(state.workspace["feature_path"]) / ".plans" / state.slug
+        context = [str(path) for path in
+                   (plan / "requirement.md", plan / "qa.md", plan / "discussion.md")
+                   if path.is_file()]
+        attempt_id = f"conversation-{state.run_id}-{state.round}"
     view = _broker_client(store, resolution).start(
         attempt_id=attempt_id, adapter=params.adapter, purpose=params.purpose,
         cwd=Path(feature.target_project), model=model.model, reasoning=model.reasoning,
         session_id=params.resume_id, retained_context=context)
     state.artifacts[f"conversation:{view.id}".replace(":", "_")] = view.id
     store.save(state)
+    _bind_conversation(store, store.load(state.run_id), view, params, gate, role)
     return {"conversation": _conversation_dict(view)}
 
 
@@ -1375,18 +1738,36 @@ def _gateway_chat_send(store, entry, feature, state, params, resolution=None):
     secrets = _configured_secrets(resolution)
 
     if params.purpose == "testing_feedback":
-        from orch.contracts import redact_secrets
+        # Legacy chat entry shares the same versioned feedback service; it may
+        # not append unversioned text or escape the bound conversation context.
+        from orch.contracts import FeedbackContext
+        from orch.reporting import feedback_document_path
 
-        feedback = store.run_dir(state.run_id) / "testing-feedback.md"
-        existing = feedback.read_text(encoding="utf-8") if feedback.exists() else "# Testing feedback\n\n"
-        scrubbed, reasons = redact_secrets(params.text, secrets)
-        atomic_write(feedback, existing.rstrip() + "\n\n" + scrubbed.rstrip() + "\n")
-        store.event(state.run_id, "testing_feedback_recorded", document=str(feedback))
-        answer = {"question_id": "testing_feedback", "answer_version": 1,
-                  "document": _gateway_ref(feedback), "raw_response": scrubbed,
-                  "redacted": bool(reasons), "saved_revision": _run_revision_text(store.load(state.run_id)),
-                  "delivery": {"id": "testing_feedback", "state": "saved",
-                               "conversation_id": params.conversation_id}}
+        data = _feedback_data(store, state.run_id)
+        record = None
+        try:
+            from orch.conversations import ConversationBroker
+
+            record = ConversationBroker(store.data_dir / "broker").load(
+                params.conversation_id)
+        except (OSError, KeyError, ValueError, ContractError) as exc:
+            raise GatewayFault("validation", "invalid_request",
+                               f"Unknown conversation: {params.conversation_id}") from exc
+        bound = record.get("feedback_context")
+        if record.get("purpose") != "testing_feedback" or not isinstance(bound, dict):
+            raise GatewayFault("validation", "invalid_request",
+                               "chat.send testing_feedback requires a bound feedback conversation")
+        gate = _feedback_gate(store, state, FeedbackContext.model_validate(bound))
+        entry_value = _feedback_entry(data, gate)
+        latest = entry_value["versions"][-1]["answer_version"] if entry_value["versions"] else None
+        document = feedback_document_path(store.run_dir(state.run_id))
+        import hashlib as _hashlib
+        expected = (_hashlib.sha256(document.read_bytes()).hexdigest()
+                    if document.is_file() else "0" * 64)
+        answer = _persist_feedback_version(
+            store, state, gate, params.text,
+            expected_document_sha256=expected, prior_answer_version=latest,
+            secrets=secrets)
         return {"answer": answer}
     answer = store.save_answer(
         state.run_id, params.question_id, params.text,
@@ -1702,6 +2083,10 @@ def _gateway_files_save(store, entry, feature, state, params):
 
     from orch.contracts import parse_qa_document, read_qa_document, write_qa_document
 
+    if params.kind == "testing_feedback":
+        raise GatewayFault(
+            "validation", "invalid_request",
+            "testing feedback is saved through feedback.save; typed files.save cannot bypass versioning")
     path = _typed_file(entry, params)
     if not path.is_file():
         raise GatewayFault("validation", "invalid_request", f"Missing document: {path}")
@@ -2346,7 +2731,8 @@ def run_command(args):
                 blocks.append(gateway_status(
                     state, events=store.events(entry["run_id"]), feature=feature,
                     closure=_closure(store, entry["run_id"]), audit=audit,
-                    plan=Path(entry["plan"])).model_dump(mode="json"))
+                    plan=Path(entry["plan"]),
+                    run_dir=store.run_dir(entry["run_id"])).model_dump(mode="json"))
             print(json.dumps(blocks[0] if args.slug and blocks else blocks,
                              ensure_ascii=False, indent=2))
             return 0
@@ -2384,7 +2770,8 @@ def run_command(args):
             print(json.dumps(gateway_status(
                 state, events=store.events(entry["run_id"]), feature=feature,
                 closure=_closure(store, entry["run_id"]), audit=audit,
-                plan=Path(entry["plan"])).model_dump(
+                plan=Path(entry["plan"]),
+                run_dir=store.run_dir(entry["run_id"])).model_dump(
                     mode="json"), ensure_ascii=False, indent=2))
             return 0
         from orch.watch import watch
