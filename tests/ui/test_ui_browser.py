@@ -255,10 +255,96 @@ def roster_result(gateway_v1_watch_cases, count: int) -> dict:
     return result
 
 
+def feedback_status(feedback_cases, role: str) -> dict:
+    """A feedback status projection over an evidenced NOTIFY gate.
+
+    The shared golden supplies the authoritative context, document and answer.
+    Only the evidenced node chain and the run phase are arranged so the current
+    card is the NOTIFY gate, with an older same-label NOTIFY visit beside it.
+    """
+    result = _plain(feedback_cases[role]["response"]["result"])
+    observation = result.get("testing_feedback")
+    context = (observation or {}).get("context") or {
+        "candidate_sha": "e" * 40,
+        "cycle": 6,
+        "node_id": "node-notify",
+        "visit_id": "visit-notify-6",
+    }
+    nodes = [
+        _node("stage-plan", "PLAN", preds=(), kind="stage", attempt="a1", visit="v1"),
+        _node("node-notify-old", "NOTIFY", preds=("stage-plan",), kind="stage",
+              state="complete", attempt="a-old", visit="visit-notify-old"),
+        _node(context["node_id"], "NOTIFY", preds=("stage-plan",), kind="stage",
+              state="human_required", attempt="a-notify",
+              visit=context["visit_id"], completed=None),
+    ]
+    result["nodes"] = nodes
+    result["current_node_id"] = context["node_id"]
+    result["run"]["stage"] = "NOTIFY"
+    result["run"]["phase"] = "AWAITING_TEST"
+    return result
+
+
+def dense_result(gateway_v1_graph_cases) -> dict:
+    """Dense evidence graph: unequal forks, several joins, retry, failure and a
+    long edge that must route around intervening node bodies."""
+    result = _plain(gateway_v1_graph_cases["fork_join"]["response"]["result"])
+    result["nodes"] = [
+        _node("stage-plan", "PLAN", preds=(), kind="stage", attempt="a1", visit="v1"),
+        _node("stage-design", "DESIGN", preds=("stage-plan",), kind="stage",
+              attempt="d1", visit="v-design"),
+        _node("attempt-a1", "CODE", preds=("stage-design",), attempt="a1"),
+        _node("attempt-a2", "CODE", preds=("stage-design",), attempt="a2",
+              state="failed"),
+        _node("attempt-a2-retry", "CODE", preds=("attempt-a2",), kind="retry",
+              attempt="a2-retry"),
+        _node("attempt-b1", "CODE", preds=("stage-design",), attempt="b1"),
+        _node("stage-join-1", "CHECK", preds=("attempt-a1", "attempt-b1"),
+              kind="stage", visit="v-join-1"),
+        _node("stage-join-2", "CHECK", preds=(
+            "attempt-a1", "attempt-b1", "attempt-a2-retry"),
+              kind="stage", visit="v-join-2"),
+        _node("stage-review", "REVIEW", preds=("stage-join-1", "stage-join-2"),
+              kind="stage", visit="v-review"),
+        _node("attempt-review-long", "REVIEW", preds=(
+            "stage-plan", "stage-review"), attempt="long-review"),
+    ]
+    result["current_node_id"] = "attempt-review-long"
+    return result
+
+
 def write_status(tmp_path: Path, name: str, result: dict) -> Path:
     path = tmp_path / f"{name}-status.json"
     path.write_text(json.dumps(result), encoding="utf-8")
     return path
+
+
+def feedback_status_file(tmp_path: Path, name: str, feedback_cases, role: str) -> Path:
+    return write_status(tmp_path, name, feedback_status(feedback_cases, role))
+
+
+def suffix_result(gateway_v1_graph_cases) -> dict:
+    """A hidden deep branch reachable only by a long edge from the root, so the
+    router must leave the main spine and route around intervening bodies."""
+    result = _plain(gateway_v1_graph_cases["fork_join"]["response"]["result"])
+    nodes = [_node("stage-plan", "PLAN", preds=(), kind="stage", attempt="a1", visit="v1")]
+    previous = "stage-plan"
+    for index in range(3):
+        node_id = f"stage-main-{index}"
+        nodes.append(_node(node_id, f"MAIN{index}", preds=(previous,), kind="stage",
+                           attempt=f"m{index}", visit=f"v-main-{index}"))
+        previous = node_id
+    nodes.append(_node("stage-side-entry", "SIDE", preds=("stage-plan",),
+                       kind="stage", attempt="s0", visit="v-side-0"))
+    nodes.append(_node("stage-side-deep", "SIDE", preds=(
+        "stage-side-entry", "stage-main-1"), kind="stage", attempt="s1",
+        visit="v-side-1"))
+    nodes.append(_node("stage-final", "FINAL", preds=(
+        "stage-main-2", "stage-side-deep"), kind="stage", attempt="f1",
+        visit="v-final", state="running", completed=None))
+    result["nodes"] = nodes
+    result["current_node_id"] = "stage-final"
+    return result
 
 
 def derived_unequal_case(gateway_v1_graph_cases) -> dict:
@@ -754,3 +840,183 @@ def test_late_output_reply_is_discarded_after_development_switch(
                            status_file=status_file, extra_slugs="second-development")
     names = {item["name"] for item in payload["results"] if item["ok"]}
     assert "late output reply for the previous development is discarded" in names
+
+
+def test_dense_routing_keeps_every_edge_visible_and_obstacle_free(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    status_file = write_status(
+        tmp_path, "dense", dense_result(gateway_v1_graph_cases))
+    payload = run_scenario(ui_server, "graph_dense", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "dense graph renders every evidenced connection",
+        "visible directed connector count matches evidence edges",
+        "every relationship keeps its own visible arrowhead",
+        "no routed segment passes through a node body",
+        "incoming relationships use distinct arrival ports with arrow clearance",
+        "unrelated collinear segments use separate tracks",
+        "every measured crossing carries a visible bridge gap",
+        "fork branches leave distinct source ports",
+        "dense graph includes a long edge spanning several ranks",
+        "retry and failed branches stay visible and connected",
+        "selection never changes lane or port policy",
+        "refresh preserves every routed edge and track",
+        "narrow resize keeps the same routing policy",
+        "scrolling with frequent rewrites keeps the viewport",
+    ):
+        assert expected in names
+
+
+def test_long_side_edge_routes_around_spine_bodies(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    status_file = write_status(
+        tmp_path, "obstacle", suffix_result(gateway_v1_graph_cases))
+    payload = run_scenario(ui_server, "graph_obstacle", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "side entry routes around the spine instead of through it",
+        "deep join edge avoids intervening node bodies",
+        "side branch stays right of the maintained spine",
+        "side deep node converges on the final join",
+    ):
+        assert expected in names
+
+
+def test_current_human_test_gate_offers_versioned_feedback(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(ui_server, "feedback_gate", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "current human-test node is selected",
+        "gate node says it is awaiting human testing",
+        "testing feedback panel is visible",
+        "planner chat controls are not offered at the human-test gate",
+        "no Next button appears at the human-test gate",
+        "feedback read sends the exact status gate identity",
+        "editor loads the full canonical feedback document",
+        "historical NOTIFY visit hides active controls",
+        "historical NOTIFY visit is labelled read-only",
+        "unsaved draft survives selection away and back",
+        "auto refresh never overwrites the unsaved draft",
+        "first save uses the observed canonical hash and prior version",
+        "save reports a saved version, not submission or acceptance",
+        "Send first saves changed text before submitting",
+        "Send uses a testing-feedback purpose conversation with the gate context",
+        "submit carries the exact durable saved version and conversation",
+        "submitted feedback is labelled submitted but not accepted",
+        "feedback actions never approve, accept, advance or dispatch",
+    ):
+        assert expected in names
+    operations = [item["operation"] for item in ui_server.request_log()]
+    assert operations.count("feedback.get") == 1
+    assert operations.count("feedback.save") == 2
+    assert operations.count("feedback.submit") == 1
+    assert "workflow.action" not in operations
+    assert "conversation.finish_planning" not in operations
+    assert "answers.save" not in operations
+
+
+def test_unavailable_human_test_identity_has_no_controls(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback-unavailable", gateway_v1_feedback_cases, "unavailable")
+    payload = run_scenario(ui_server, "feedback_unavailable", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "no authoritative gate keeps the interaction hidden" in names
+    assert "unavailable human-test identity is explained honestly" in names
+    assert "no feedback read is invented for an unavailable gate" in names
+    assert "unavailable gate offers no Next or Approve controls" in names
+
+
+def test_feedback_first_creation_uses_zero_hash_and_absent_document(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    monkeypatch.setenv("ORCH_FAKE_FEEDBACK_GET_CASE", "get_empty")
+    status_file = feedback_status_file(
+        tmp_path, "feedback-absent", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(ui_server, "feedback_absent_document", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "absent canonical document is an empty coherent observation" in names
+    assert "first creation uses the zero hash and no prior version" in names
+    assert "first save starts at version one" in names
+
+
+def test_feedback_save_works_when_model_capability_is_missing(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback-capability", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(ui_server, "feedback_capability", tmp_path, monkeypatch,
+                           status_file=status_file,
+                           fail_operation="conversation.start")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "Send saves before attempting a conversation" in names
+    assert "capability failure does not claim submission" in names
+    assert "capability failure preserves the saved and edited text" in names
+
+
+def test_busy_feedback_conversation_preserves_saved_version(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    monkeypatch.setenv("ORCH_FAKE_FEEDBACK_SUBMIT_CASE", "input_busy")
+    status_file = feedback_status_file(
+        tmp_path, "feedback-busy", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(ui_server, "feedback_busy", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "busy submission reports the parked conversation honestly" in names
+    assert "busy submission keeps the saved version and draft" in names
+    assert "busy submission is not labelled submitted" in names
+
+
+def test_stale_feedback_save_reports_conflict_and_keeps_draft(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    monkeypatch.setenv("ORCH_FAKE_FEEDBACK_SAVE_CASE", "stale_document")
+    status_file = feedback_status_file(
+        tmp_path, "feedback-stale", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(ui_server, "feedback_stale", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "stale feedback save reports a typed conflict" in names
+    assert "stale save retains the unsaved draft" in names
+    assert "reload after a conflict keeps the draft and refreshes the document" in names
+
+
+def test_stale_gate_context_is_reported_without_lifecycle_change(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    monkeypatch.setenv("ORCH_FAKE_FEEDBACK_GET_CASE", "stale_context")
+    status_file = feedback_status_file(
+        tmp_path, "feedback-stale-context", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(ui_server, "feedback_stale_context", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "stale gate context is reported as a typed conflict" in names
+    assert "stale gate context keeps the editor available without claiming current" in names
+
+
+def test_restarted_browser_reloads_durable_feedback_version(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback", gateway_v1_feedback_cases, "current")
+    run_scenario(ui_server, "feedback_gate", tmp_path, monkeypatch,
+                 status_file=status_file)
+    payload = run_scenario(ui_server, "feedback_reload", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "a restarted browser reloads the durable feedback text" in names
+    assert "a restarted browser reloads the canonical saved version" in names
+
+
+def test_delayed_feedback_reply_cannot_replace_another_development(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    monkeypatch.setenv("ORCH_FAKE_FEEDBACK_GET_DELAY_MS", "600")
+    status_file = feedback_status_file(
+        tmp_path, "feedback-delayed", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(ui_server, "feedback_delayed_switch", tmp_path, monkeypatch,
+                           status_file=status_file, extra_slugs="second-development")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "late feedback reply for the previous development cannot replace the new editor" in names

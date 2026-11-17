@@ -89,17 +89,34 @@
               <p id="node-output-message" class="output-error" hidden></p>
               <div id="node-output-content" class="markdown"></div>
             </div>
+            <p id="feedback-history-note" class="status-hint" hidden></p>
             <div id="interaction" hidden>
               <h2 id="interaction-title">Interaction</h2>
               <div id="chat-log" aria-live="polite"></div>
-              <textarea id="chat-input" rows="4" placeholder="Write an answer or testing feedback…"></textarea>
-              <div class="button-row">
-                <button id="chat-save" type="button">Save</button>
-                <button id="chat-send" type="button">Send</button>
-                <button id="approval-button" type="button">Approve</button>
+              <div id="feedback-panel" hidden>
+                <p id="feedback-context" class="status-hint"></p>
+                <label for="feedback-editor">Testing feedback for this exact gate</label>
+                <textarea id="feedback-editor" rows="8"
+                          placeholder="Write testing feedback. Multiline wording and corrections are saved as versioned evidence."></textarea>
+                <div class="button-row">
+                  <button id="feedback-save" type="button">Save feedback</button>
+                  <button id="feedback-send" type="button">Send to planner</button>
+                  <button id="feedback-reload" type="button">Reload feedback</button>
+                </div>
+                <p id="feedback-delivery" role="status"></p>
+                <p id="feedback-notice" role="status" hidden></p>
+                <p class="status-hint">Save works without model capability. Send first saves changed text, then submits that exact version to a testing-feedback planner conversation. Feedback actions never approve execution, accept delivery, advance the run or dispatch repairs.</p>
               </div>
-              <p id="save-notice" role="status" hidden>Saved. The planner will be asked to reread this answer. Saving does not approve execution.</p>
-              <p id="delivery-state" role="status"></p>
+              <div id="planner-panel" hidden>
+                <textarea id="chat-input" rows="4" placeholder="Write an answer or testing feedback…"></textarea>
+                <div class="button-row">
+                  <button id="chat-save" type="button">Save</button>
+                  <button id="chat-send" type="button">Send</button>
+                  <button id="approval-button" type="button">Approve</button>
+                </div>
+                <p id="save-notice" role="status" hidden>Saved. The planner will be asked to reread this answer. Saving does not approve execution.</p>
+                <p id="delivery-state" role="status"></p>
+              </div>
             </div>
           </section>
         </div>

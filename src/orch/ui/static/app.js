@@ -10,6 +10,16 @@ const ROW_GAP = 62;
 const CANVAS_PAD = 18;
 const OUTPUT_PREVIEW_CHARS = 320;
 const SVG_NS = "http://www.w3.org/2000/svg";
+// R6-I2 routing constants. Each independent edge owns one horizontal track in
+// the gap below its source and one in the gap above its target, plus one
+// vertical track in the gutter left of its target column. Tracks are separated
+// so unrelated collinear segments never overlap, and gutters/rows expand
+// instead of dropping an edge or moving a branch onto the main spine.
+const TRACK_STEP = 12;
+const PORT_STEP = 18;
+const DEFAULT_EDGE_GAP = 26;
+const EDGE_GAP_PAD = 24;
+const BRIDGE_HALF_GAP = 4;
 
 const state = {
   developments: [],
@@ -42,6 +52,12 @@ const state = {
   plan: null,
   outputRequestToken: 0,
   outputViewer: null,
+  feedback: null,
+  feedbackDraft: {},
+  feedbackRequestToken: 0,
+  feedbackBusy: false,
+  feedbackSubmitting: false,
+  feedbackConversation: null,
 };
 
 function uuid() {
@@ -205,6 +221,9 @@ async function openDevelopment(run) {
   state.plan = null;
   state.outputViewer = null;
   state.outputRequestToken += 1;
+  state.feedback = null;
+  state.feedbackConversation = null;
+  state.feedbackRequestToken += 1;
   document.getElementById("history-banner").hidden = true;
   document.getElementById("plan-panel").hidden = true;
   document.getElementById("node-output-viewer").hidden = true;
@@ -440,65 +459,186 @@ function makeSvg(tag, attributes) {
   return element;
 }
 
-function drawCausalEdges(layout, cards) {
-  const canvas = document.getElementById("timeline-canvas");
+function collectCausalEdges(layout, nodes) {
+  const edges = [];
+  for (const node of nodes) {
+    const parents = layout.parents.get(node.id) || [];
+    if (!layout.ranks.has(node.id)) continue;
+    for (const parentId of parents) {
+      if (!layout.ranks.has(parentId)) continue;
+      if (!(layout.ranks.get(parentId) < layout.ranks.get(node.id))) continue;
+      edges.push({ from: parentId, to: node.id });
+    }
+  }
+  // Stable edge order by source and destination identity: port and track
+  // assignment never depends on selection, refresh order or array position.
+  edges.sort((a, b) => {
+    if (a.from !== b.from) return a.from < b.from ? -1 : 1;
+    if (a.to !== b.to) return a.to < b.to ? -1 : 1;
+    return 0;
+  });
+  return edges;
+}
+
+function drawCausalEdges(layout, boxes, geometry) {
   const svg = document.getElementById("timeline-edges");
   svg.replaceChildren();
   const defs = makeSvg("defs");
   const marker = makeSvg("marker", {
     id: "timeline-arrow", viewBox: "0 0 12 12", refX: 10, refY: 6,
     markerWidth: 9, markerHeight: 9, orient: "auto-start-reverse",
+    markerUnits: "userSpaceOnUse",
   });
   marker.append(makeSvg("path", { class: "edge-arrowhead", d: "M0,0 L12,6 L0,12 z" }));
   defs.append(marker);
   svg.append(defs);
 
-  const origin = canvas.getBoundingClientRect();
-  const boxes = new Map();
-  for (const [id, card] of cards.entries()) {
-    const rect = card.getBoundingClientRect();
-    boxes.set(id, {
-      left: rect.left - origin.left, top: rect.top - origin.top,
-      width: rect.width, height: rect.height,
-    });
+  const edges = geometry.edges;
+  const outgoing = new Map();
+  const incoming = new Map();
+  for (const edge of edges) {
+    if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
+    outgoing.get(edge.from).push(edge);
+    if (!incoming.has(edge.to)) incoming.set(edge.to, []);
+    incoming.get(edge.to).push(edge);
   }
-  const arrowed = new Set();
-  let edgeCount = 0;
-  for (const node of state.status ? (state.status.nodes || []) : []) {
-    const edges = layout.parents.get(node.id) || [];
-    if (!edges.length || !layout.ranks.has(node.id)) continue;
-    for (const parentId of edges) {
-      const source = boxes.get(parentId);
-      const target = boxes.get(node.id);
-      if (!source || !target) continue;
-      if (!(layout.ranks.get(parentId) < layout.ranks.get(node.id))) continue;
-      const x1 = Math.round(source.left + source.width / 2);
-      const y1 = Math.round(source.top + source.height);
-      const x2 = Math.round(target.left + target.width / 2);
-      const y2 = Math.round(target.top);
-      if (y2 <= y1) continue;
-      const busY = Math.round(y1 + Math.max(14, (y2 - y1) / 2));
-      const path = makeSvg("path", {
-        class: "edge-path",
-        d: `M ${x1} ${y1} V ${busY} H ${x2} V ${y2 - 2}`,
-        "data-from": parentId,
-        "data-to": node.id,
-      });
-      if (!arrowed.has(node.id)) {
-        path.setAttribute("marker-end", "url(#timeline-arrow)");
-        arrowed.add(node.id);
+  for (const list of outgoing.values()) {
+    list.sort((a, b) => (a.to === b.to ? 0 : a.to < b.to ? -1 : 1));
+  }
+  for (const list of incoming.values()) {
+    list.sort((a, b) => (a.from === b.from ? 0 : a.from < b.from ? -1 : 1));
+  }
+  // Distinct arrival and departure ports: every relationship keeps its own
+  // visible arrowhead, and a multi-edge join never shares one arrow.
+  const portOffset = (list, edge) => {
+    if (!list || list.length <= 1) return 0;
+    const step = Math.min(PORT_STEP, (geometry.nodeWidth - 40) / (list.length - 1));
+    return (list.indexOf(edge) - (list.length - 1) / 2) * step;
+  };
+  const gutterTrackX = (edge) => {
+    const count = geometry.gutterTracks[edge.gutter];
+    const left = edge.gutter === 0
+      ? CANVAS_PAD
+      : geometry.columnX[edge.gutter - 1] + geometry.nodeWidth;
+    const width = geometry.gutterWidths[edge.gutter];
+    const stride = count ? (width - 16) / count : 0;
+    return Math.round(left + 8 + stride * edge.verticalIndex + stride / 2);
+  };
+  const routes = edges.map((edge) => {
+    const source = boxes.get(edge.from);
+    const target = boxes.get(edge.to);
+    const x1 = Math.round(source.left + source.width / 2
+      + portOffset(outgoing.get(edge.from), edge));
+    const y1 = Math.round(source.top + source.height);
+    const x2 = Math.round(target.left + target.width / 2
+      + portOffset(incoming.get(edge.to), edge));
+    const y2 = Math.round(target.top - 4);
+    const gx = gutterTrackX(edge);
+    const yOut = Math.round(geometry.gapStart.get(edge.gapOut)
+      + 12 + edge.outIndex * TRACK_STEP);
+    const yIn = Math.round(geometry.gapStart.get(edge.gapIn) + 12
+      + ((geometry.gapOut.get(edge.gapIn) || 0) + edge.inIndex) * TRACK_STEP);
+    return {
+      edge, x1, y1, x2, y2, gx, yOut, yIn, crossings: [],
+      horizontals: [
+        { y: yOut, x1: Math.min(x1, gx), x2: Math.max(x1, gx) },
+        { y: yIn, x1: Math.min(gx, x2), x2: Math.max(gx, x2) },
+      ],
+    };
+  });
+  // Crossings between an unrelated vertical gutter run and another edge's
+  // horizontal track are bridged, so a crossing never reads as a junction.
+  for (const route of routes) {
+    const low = Math.min(route.yOut, route.yIn);
+    const high = Math.max(route.yOut, route.yIn);
+    for (const other of routes) {
+      if (other === route) continue;
+      for (const horizontal of other.horizontals) {
+        if (horizontal.y <= low + 3 || horizontal.y >= high - 3) continue;
+        if (route.gx <= horizontal.x1 + 1 || route.gx >= horizontal.x2 - 1) continue;
+        route.crossings.push(horizontal.y);
       }
-      svg.append(path);
-      edgeCount += 1;
     }
   }
-  window.__orchTest.edgeCount = edgeCount;
-  window.__orchTest.arrowCount = svg.querySelectorAll(".edge-path[marker-end]").length;
-  window.__orchTest.edgeEndpoints = [...svg.querySelectorAll(".edge-path")].map((path) => {
-    const box = path.getBBox();
-    return { from: path.dataset.from, to: path.dataset.to,
-      x1: box.x, x2: box.x + box.width, y1: box.y, y2: box.y + box.height };
+  let bridgeCount = 0;
+  const crossingPoints = [];
+  for (const route of routes) {
+    let d = `M ${route.x1} ${route.y1} V ${route.yOut} H ${route.gx}`;
+    const crossings = [...new Set(route.crossings.map((value) => Math.round(value)))]
+      .sort((a, b) => a - b);
+    const merged = [];
+    for (const value of crossings) {
+      if (merged.length && value - merged[merged.length - 1] < BRIDGE_HALF_GAP * 2 + 2) {
+        continue;
+      }
+      merged.push(value);
+    }
+    let cursor = route.yOut;
+    route.bridges = [];
+    for (const value of merged) {
+      const top = Math.max(cursor + 1, value - BRIDGE_HALF_GAP);
+      const bottom = Math.min(route.yIn - 1, value + BRIDGE_HALF_GAP);
+      if (top >= bottom) continue;
+      d += ` V ${top} M ${route.gx} ${bottom}`;
+      cursor = bottom;
+      route.bridges.push({ x: route.gx, y: value, top, bottom });
+      bridgeCount += 1;
+      crossingPoints.push({ x: route.gx, y: value });
+    }
+    d += ` V ${route.yIn} H ${route.x2} V ${route.y2}`;
+    const path = makeSvg("path", {
+      class: "edge-path",
+      d,
+      "data-from": route.edge.from,
+      "data-to": route.edge.to,
+      "data-gutter": route.edge.gutter,
+      "data-out-track": route.edge.outIndex,
+      "data-in-track": route.edge.inIndex,
+      "marker-end": "url(#timeline-arrow)",
+    });
+    svg.append(path);
+    route.path = path;
+  }
+  const arrivalPorts = {};
+  const departurePorts = {};
+  for (const route of routes) {
+    if (!arrivalPorts[route.edge.to]) arrivalPorts[route.edge.to] = [];
+    arrivalPorts[route.edge.to].push(route.x2);
+    if (!departurePorts[route.edge.from]) departurePorts[route.edge.from] = [];
+    departurePorts[route.edge.from].push(route.x1);
+  }
+  window.__orchTest.edgeCount = edges.length;
+  window.__orchTest.arrowCount = routes.length;
+  window.__orchTest.edgeEndpoints = routes.map((route) => {
+    const box = route.path.getBBox();
+    return {
+      from: route.edge.from, to: route.edge.to,
+      x1: box.x, x2: box.x + box.width, y1: box.y, y2: box.y + box.height,
+    };
   });
+  window.__orchTest.edgeRouting = {
+    nodeWidth: geometry.nodeWidth,
+    trackStep: TRACK_STEP,
+    portStep: PORT_STEP,
+    arrowWidth: 9,
+    boxes: Object.fromEntries([...boxes.entries()].map(([id, value]) => [id, { ...value }])),
+    arrivalPorts,
+    departurePorts,
+    bridgeCount,
+    crossings: crossingPoints,
+    edges: routes.map((route) => ({
+      from: route.edge.from, to: route.edge.to,
+      start: { x: route.x1, y: route.y1 },
+      end: { x: route.x2, y: route.y2 },
+      gutterX: route.gx,
+      outTrackY: route.yOut,
+      inTrackY: route.yIn,
+      horizontal: route.horizontals.map((item) => ({ ...item })),
+      bridges: (route.bridges || []).map((item) => ({ ...item })),
+      d: route.path.getAttribute("d"),
+      marker: route.path.getAttribute("marker-end"),
+    })),
+  };
 }
 
 function renderTimeline(status) {
@@ -532,21 +672,74 @@ function renderTimeline(status) {
   const selected = nodeById(nodes, state.selectedNodeId) || nodeById(nodes, status.current_node_id);
   if (selected) state.selectedNodeId = selected.id;
   state.pinnedNode = selected && selected.id !== status.current_node_id ? selected : null;
+  const feedbackObservation = status.testing_feedback || null;
+  const gateNodeId = feedbackObservation && feedbackObservation.context
+    ? feedbackObservation.context.node_id : null;
 
   const nextAction = (status.actions || []).find((action) => action.id === "next");
   const nowMs = state.clock();
   const rowNodes = [...layout.rows.keys()].sort((a, b) => a - b)
     .map((rank) => layout.rows.get(rank));
+  const edges = collectCausalEdges(layout, nodes);
+  const outgoingByNode = new Map();
+  const incomingByNode = new Map();
+  for (const edge of edges) {
+    if (!outgoingByNode.has(edge.from)) outgoingByNode.set(edge.from, []);
+    outgoingByNode.get(edge.from).push(edge);
+    if (!incomingByNode.has(edge.to)) incomingByNode.set(edge.to, []);
+    incomingByNode.get(edge.to).push(edge);
+  }
+  const degreeValues = [
+    ...[...outgoingByNode.values()].map((list) => list.length),
+    ...[...incomingByNode.values()].map((list) => list.length),
+  ];
+  const maxDegree = degreeValues.length ? Math.max(...degreeValues) : 0;
+  const nodeWidth = Math.max(NODE_WIDTH, (maxDegree + 1) * PORT_STEP + 8);
+  canvas.style.setProperty("--node-width", `${nodeWidth}px`);
   const columnValues = [...layout.columns.values()];
   const minColumn = Math.min(0, ...columnValues);
   const maxColumn = Math.max(0, ...columnValues);
-  const graphWidth = (maxColumn - minColumn) * (NODE_WIDTH + COLUMN_GAP) + NODE_WIDTH;
-  const requiredWidth = graphWidth + CANVAS_PAD * 2;
+  const columnCount = maxColumn - minColumn + 1;
+  // Every relationship owns one horizontal track below its source and one
+  // above its target, plus one vertical track in the gutter left of its
+  // target. Gaps and gutters expand to hold them rather than sharing a bus.
+  const gapOut = new Map();
+  const gapIn = new Map();
+  edges.forEach((edge) => {
+    edge.sourceRank = layout.ranks.get(edge.from);
+    edge.targetRank = layout.ranks.get(edge.to);
+    edge.gapOut = edge.sourceRank;
+    edge.gapIn = edge.targetRank - 1;
+    const outCount = gapOut.get(edge.gapOut) || 0;
+    edge.outIndex = outCount;
+    gapOut.set(edge.gapOut, outCount + 1);
+    const inCount = gapIn.get(edge.gapIn) || 0;
+    edge.inIndex = inCount;
+    gapIn.set(edge.gapIn, inCount + 1);
+  });
+  const gapHeights = new Map();
+  for (const rank of layout.rows.keys()) {
+    if (!layout.rows.has(rank + 1)) continue;
+    const total = (gapOut.get(rank) || 0) + (gapIn.get(rank) || 0);
+    gapHeights.set(rank, Math.max(ROW_GAP, EDGE_GAP_PAD + total * TRACK_STEP));
+  }
+  const gutterTracks = new Array(columnCount + 1).fill(0);
+  edges.forEach((edge) => {
+    const targetColumn = layout.columns.get(edge.to) - minColumn;
+    edge.gutter = Math.max(0, Math.min(columnCount, targetColumn));
+    edge.verticalIndex = gutterTracks[edge.gutter];
+    gutterTracks[edge.gutter] += 1;
+  });
+  const gutterWidths = gutterTracks.map((count) => (
+    count ? Math.max(COLUMN_GAP, count * TRACK_STEP + 16) : COLUMN_GAP));
+  const columnX = [];
+  let cursorX = CANVAS_PAD + gutterWidths[0];
+  for (let index = 0; index < columnCount; index += 1) {
+    columnX.push(cursorX);
+    cursorX += nodeWidth + gutterWidths[index + 1];
+  }
   const availableWidth = Math.max(320, scroll.clientWidth - 2);
-  const canvasWidth = Math.max(requiredWidth, availableWidth);
-  // The evidenced main spine always begins at the fixed left padding. The graph
-  // is never centred, so dead-end branches grow to the right.
-  const graphOffset = CANVAS_PAD;
+  const canvasWidth = Math.max(cursorX + CANVAS_PAD, availableWidth);
   canvas.style.width = `${canvasWidth}px`;
 
   const cards = new Map();
@@ -568,6 +761,7 @@ function renderTimeline(status) {
     }
     if (node.kind === "placeholder") item.classList.add("node-unlinked");
     if (status.current_node_id === node.id) item.classList.add("current");
+    if (gateNodeId === node.id) item.classList.add("node-gate");
     if (selected && selected.id === node.id) item.classList.add("selected");
     const offSpine = node.kind !== "placeholder" && layout.linked.has(node.id)
       && !layout.spine.has(node.id);
@@ -583,7 +777,9 @@ function renderTimeline(status) {
     card.setAttribute("aria-label", `${node.stage} ${String(node.state).replaceAll("_", " ")}, select to inspect`);
     const label = document.createElement("span");
     label.className = "node-label";
-    label.textContent = `${node.stage} — ${String(node.state).replaceAll("_", " ")}`;
+    const stateText = gateNodeId === node.id
+      ? "awaiting human testing" : String(node.state).replaceAll("_", " ");
+    label.textContent = `${node.stage} — ${stateText}`;
     const meta = document.createElement("span");
     meta.className = "node-meta";
     meta.textContent = `${node.kind} · ${node.attempt_id ? `attempt ${node.attempt_id}` : "stage visit"} · started ${localTime(node.started_at)} · ended ${localTime(node.completed_at)}`;
@@ -606,7 +802,9 @@ function renderTimeline(status) {
       card.append(stamp);
     }
 
-    if (selected && selected.id === node.id && node.id === status.current_node_id
+    if (gateNodeId !== node.id && selected && selected.id === node.id
+        && node.id === status.current_node_id
+        && node.state !== "human_required"
         && !TERMINAL_STATES.has(node.state) && nextAction && nextAction.enabled) {
       const nextButton = document.createElement("button");
       nextButton.type = "button";
@@ -634,28 +832,51 @@ function renderTimeline(status) {
     items.set(node.id, item);
   });
 
-  let y = CANVAS_PAD;
-  const positions = new Map();
-  for (const row of rowNodes) {
+  const rowHeights = new Map();
+  for (const rank of layout.rows.keys()) {
     let height = 0;
-    for (const node of row) height = Math.max(height, items.get(node.id).offsetHeight);
-    row.forEach((node) => {
-      const column = layout.columns.get(node.id);
-      const left = graphOffset + Math.round((column - minColumn) * (NODE_WIDTH + COLUMN_GAP));
-      positions.set(node.id, { left, top: y });
+    for (const node of layout.rows.get(rank)) {
+      height = Math.max(height, items.get(node.id).offsetHeight);
+    }
+    rowHeights.set(rank, Math.max(84, height));
+  }
+  const orderedRanks = [...layout.rows.keys()].sort((a, b) => a - b);
+  const rowY = new Map();
+  const gapStart = new Map();
+  let y = CANVAS_PAD;
+  for (const rank of orderedRanks) {
+    rowY.set(rank, y);
+    y += rowHeights.get(rank);
+    if (layout.rows.has(rank + 1)) {
+      gapStart.set(rank, y);
+      y += gapHeights.get(rank) || ROW_GAP;
+    }
+  }
+  const positions = new Map();
+  const boxes = new Map();
+  for (const node of nodes) {
+    const column = layout.columns.get(node.id) - minColumn;
+    const left = columnX[column];
+    const top = rowY.get(layout.ranks.get(node.id));
+    positions.set(node.id, { left, top });
+    boxes.set(node.id, {
+      left, top, width: nodeWidth,
+      height: items.get(node.id).offsetHeight,
     });
-    y += height + ROW_GAP;
   }
   for (const [id, position] of positions.entries()) {
     const item = items.get(id);
     item.style.left = `${position.left}px`;
     item.style.top = `${position.top}px`;
   }
-  const canvasHeight = Math.max(160, y - ROW_GAP + CANVAS_PAD);
+  const canvasHeight = Math.max(160, y + CANVAS_PAD);
   canvas.style.height = `${canvasHeight}px`;
   const svg = document.getElementById("timeline-edges");
   svg.setAttribute("viewBox", `0 0 ${canvasWidth} ${canvasHeight}`);
-  drawCausalEdges(layout, cards);
+  drawCausalEdges(layout, boxes, {
+    edges, gapStart, gapOut, gapIn, gutterWidths, gutterTracks,
+    columnX, minColumn, nodeWidth, canvasWidth, canvasHeight,
+  });
 
   const banner = document.getElementById("history-banner");
   banner.hidden = !state.pinnedNode;
@@ -707,9 +928,28 @@ function scrollCurrentIntoView() {
   }
 }
 
+function feedbackKey(context, runId) {
+  if (!context) return null;
+  const run = runId || (state.run ? state.run.id : "");
+  return [run, context.node_id, context.visit_id, context.candidate_sha, context.cycle].join("|");
+}
+
+function isFeedbackGateNode(node, status) {
+  const observation = status && status.testing_feedback;
+  if (!observation || !observation.context || !node) return false;
+  if (observation.context.node_id !== node.id) return false;
+  if (observation.context.visit_id && node.visit_id
+      && observation.context.visit_id !== node.visit_id) return false;
+  return true;
+}
+
 function nodeAcceptsInput(node, status) {
-  if (!node || !status || node.id !== status.current_node_id) return false;
-  if (node.state === "human_required") return true;
+  if (!node || !status) return false;
+  if (isFeedbackGateNode(node, status)) return true;
+  if (node.id !== status.current_node_id) return false;
+  // A human-required node without an authoritative current-gate projection must
+  // not fall back to planner chat, Approve or Next controls.
+  if (node.state === "human_required") return false;
   return isPlannerNode(node);
 }
 
@@ -792,14 +1032,358 @@ function renderNodeDetail(node, status) {
     output.append(row);
   }
 
-  const interactive = nodeAcceptsInput(node, status);
+  const gate = isFeedbackGateNode(node, status);
+  const plannerInteractive = !gate && node.id === status.current_node_id
+    && !(node.state === "human_required") && isPlannerNode(node);
+  const interactive = gate || plannerInteractive;
   interaction.hidden = !interactive;
   window.__orchTest.interactionVisible = interactive;
-  if (interactive) {
+  const historyNote = document.getElementById("feedback-history-note");
+  historyNote.hidden = true;
+  if (gate) {
+    renderFeedback(node, status);
+  } else {
+    document.getElementById("feedback-panel").hidden = true;
+  }
+  document.getElementById("planner-panel").hidden = !plannerInteractive;
+  if (plannerInteractive) {
     text(document.getElementById("interaction-title"),
       `${node.stage} interaction — selected current session accepts input`);
+  } else if (gate) {
+    text(document.getElementById("interaction-title"),
+      "Testing feedback — current human-test gate");
+  }
+  if (!gate && String(node.stage || "").toUpperCase() === "NOTIFY") {
+    historyNote.hidden = false;
+    historyNote.textContent = status.testing_feedback
+      ? "Historical NOTIFY visit. This node is read-only; active feedback controls belong to the exact current human-test gate."
+      : "No authoritative current human-test identity is available for this development, so this NOTIFY visit stays read-only and no feedback controls are offered.";
   }
 }
+
+function feedbackEditor() {
+  return document.getElementById("feedback-editor");
+}
+
+function setFeedbackNotice(message, kind) {
+  if (state.feedback) {
+    state.feedback.notice = message || "";
+    state.feedback.noticeKind = kind || "";
+  }
+  const element = document.getElementById("feedback-notice");
+  element.hidden = !message;
+  element.textContent = message || "";
+  element.dataset.kind = kind || "";
+}
+
+function updateFeedbackLabels() {
+  const snapshot = state.feedback;
+  if (!snapshot) return;
+  const context = snapshot.context || {};
+  text(document.getElementById("feedback-context"),
+    `Gate node ${context.node_id} · visit ${context.visit_id} · candidate ${String(context.candidate_sha || "").slice(0, 12)}… · cycle ${context.cycle}`);
+  const answer = snapshot.answer;
+  const delivery = answer && answer.delivery ? answer.delivery.state : "not saved";
+  const version = answer ? `version ${answer.answer_version}` : "no saved version";
+  const refused = answer && answer.redacted ? " · saved with configured-secret redaction" : "";
+  text(document.getElementById("feedback-delivery"),
+    `${version} · delivery ${delivery}${refused} · saved, submitted and accepted are distinct; feedback never approves execution`);
+  const saveButton = document.getElementById("feedback-save");
+  const sendButton = document.getElementById("feedback-send");
+  const reloadButton = document.getElementById("feedback-reload");
+  const disabled = state.feedbackBusy || state.feedbackSubmitting;
+  saveButton.disabled = disabled;
+  sendButton.disabled = disabled;
+  reloadButton.disabled = disabled;
+  window.__orchTest.feedback = snapshot.loaded ? {
+    key: snapshot.key,
+    context: { ...snapshot.context },
+    document: snapshot.document ? { ...snapshot.document } : null,
+    answer: snapshot.answer ? JSON.parse(JSON.stringify(snapshot.answer)) : null,
+    text: snapshot.text,
+    delivery: delivery,
+  } : null;
+}
+
+function renderFeedback(node, status) {
+  const observation = status.testing_feedback;
+  const key = feedbackKey(observation.context);
+  if (!state.feedback || state.feedback.key !== key) {
+    state.feedback = {
+      key,
+      context: { ...observation.context },
+      document: observation.document ? { ...observation.document } : null,
+      answer: observation.answer,
+      text: "",
+      loaded: false,
+      loading: false,
+      stale: false,
+      notice: "",
+    };
+  } else {
+    state.feedback.context = { ...observation.context };
+    // Status is authoritative for the gate, but never let an older observation
+    // roll back a newer save made by this open editor.
+    if (observation.answer && (!state.feedback.answer
+        || observation.answer.answer_version > state.feedback.answer.answer_version)) {
+      state.feedback.answer = observation.answer;
+      state.feedback.document = observation.document;
+    }
+    if (!state.feedback.document && observation.document) {
+      state.feedback.document = { ...observation.document };
+    }
+  }
+  document.getElementById("feedback-panel").hidden = false;
+  const editor = feedbackEditor();
+  const draft = state.feedbackDraft[key];
+  if (draft && draft.dirty) {
+    editor.value = draft.text;
+  } else if (state.feedback.loaded) {
+    editor.value = state.feedback.text;
+  } else if (state.feedback.answer) {
+    // A first paint may show the last saved answer while the canonical document
+    // read is pending; the read replaces it without discarding a dirty draft.
+    editor.value = state.feedback.answer.raw_response || "";
+  } else {
+    editor.value = "";
+  }
+  setFeedbackNotice(state.feedback.notice, state.feedback.noticeKind);
+  updateFeedbackLabels();
+  if (!state.feedback.loaded && !state.feedback.loading) {
+    loadFeedback(key);
+  }
+}
+
+async function loadFeedback(key, options = {}) {
+  const snapshot = state.feedback;
+  if (!snapshot || snapshot.key !== key || snapshot.loading) return;
+  if (!state.run) return;
+  snapshot.loading = true;
+  const token = state.feedbackRequestToken + 1;
+  state.feedbackRequestToken = token;
+  const runId = state.run.id;
+  try {
+    const response = await gateway("feedback.get", { context: snapshot.context },
+      { runId, revision: null });
+    if (token !== state.feedbackRequestToken || !state.feedback
+        || state.feedback.key !== key) return;
+    if (!state.run || state.run.id !== runId) return;
+    const result = response.result;
+    state.feedback.document = result.document ? { ...result.document } : null;
+    state.feedback.answer = result.answer || null;
+    state.feedback.text = result.text || "";
+    state.feedback.loaded = true;
+    state.feedback.loading = false;
+    state.feedback.stale = false;
+    const draft = state.feedbackDraft[key];
+    const editor = feedbackEditor();
+    if (editor && !(draft && draft.dirty)) editor.value = state.feedback.text;
+    if (!result.document) {
+      setFeedbackNotice(
+        "No canonical testing-feedback document exists yet. The first save starts version 1 and is independent of model capability.",
+        "hint");
+    } else if (!result.answer) {
+      setFeedbackNotice(
+        "The canonical testing-feedback document is loaded; no version has been saved for this exact gate yet.",
+        "hint");
+    } else {
+      setFeedbackNotice("");
+    }
+    updateFeedbackLabels();
+    window.__orchTest.feedbackLoadedKey = key;
+  } catch (error) {
+    if (token !== state.feedbackRequestToken || !state.feedback
+        || state.feedback.key !== key) return;
+    state.feedback.loading = false;
+    const code = error && error.error ? String(error.error.code) : "error";
+    window.__orchTest.lastFeedbackError = code;
+    const message = error && error.message ? error.message : "Testing feedback could not be read.";
+    if (code === "stale_revision") {
+      setFeedbackNotice(
+        `${code}: ${message}. Reload the development; this editor keeps its draft and does not claim the old gate is current.`,
+        "warn");
+      state.feedback.stale = true;
+    } else {
+      setFeedbackNotice(`${code}: ${message}. No workflow change was made.`, "warn");
+    }
+    updateFeedbackLabels();
+  }
+}
+
+async function saveFeedback() {
+  const snapshot = state.feedback;
+  if (!snapshot || state.feedbackBusy) return null;
+  if (!state.run) return null;
+  const editor = feedbackEditor();
+  const value = editor ? editor.value : "";
+  const expected = snapshot.document && snapshot.document.sha256
+    ? snapshot.document.sha256 : "0".repeat(64);
+  const prior = snapshot.answer ? snapshot.answer.answer_version : null;
+  state.feedbackBusy = true;
+  updateFeedbackLabels();
+  try {
+    const response = await gateway("feedback.save", {
+      context: snapshot.context,
+      text: value,
+      expected_document_sha256: expected,
+      prior_answer_version: prior,
+    }, { runId: state.run.id, revision: state.revision });
+    if (!state.feedback || state.feedback.key !== snapshot.key) return null;
+    const answer = response.result.answer;
+    state.feedback.answer = answer;
+    state.feedback.document = answer.document || state.feedback.document;
+    state.feedback.text = value;
+    state.feedback.loaded = true;
+    state.feedback.stale = false;
+    if (response.revision) state.revision = response.revision;
+    const draft = state.feedbackDraft[snapshot.key];
+    if (draft) {
+      draft.text = value;
+      draft.dirty = false;
+    }
+    setFeedbackNotice(
+      `Saved version ${answer.answer_version} with delivery ${answer.delivery.state}. Saving is not submission, acceptance or execution approval.`,
+      "ok");
+    updateFeedbackLabels();
+    window.__orchTest.lastFeedbackSave = {
+      version: answer.answer_version,
+      delivery: answer.delivery.state,
+      expectedHash: expected,
+      priorVersion: prior,
+    };
+    return answer;
+  } catch (error) {
+    if (!state.feedback || state.feedback.key !== snapshot.key) return null;
+    const code = error && error.error ? String(error.error.code) : "error";
+    const message = error && error.message ? error.message : "The feedback could not be saved.";
+    const draft = state.feedbackDraft[snapshot.key];
+    if (draft) draft.dirty = true;
+    if (code === "stale_document" || code === "stale_revision") {
+      state.feedback.stale = true;
+      setFeedbackNotice(
+        `${code}: ${message}. Reload feedback before saving again; the unsaved draft is retained and nothing was approved or advanced.`,
+        "warn");
+    } else {
+      setFeedbackNotice(`${code}: ${message}. The draft is retained; no model turn or lifecycle change occurred.`, "warn");
+    }
+    window.__orchTest.lastFeedbackError = code;
+    updateFeedbackLabels();
+    return null;
+  } finally {
+    state.feedbackBusy = false;
+    updateFeedbackLabels();
+  }
+}
+
+async function ensureFeedbackConversation(snapshot) {
+  if (state.feedbackConversation
+      && state.feedbackConversation.key === snapshot.key
+      && state.feedbackConversation.id) {
+    return state.feedbackConversation.id;
+  }
+  const response = await gateway("conversation.start", {
+    purpose: "testing_feedback",
+    adapter: "codex",
+    resume_id: null,
+    feedback_context: snapshot.context,
+  }, { runId: state.run.id, revision: state.revision });
+  const conversationId = response.result.conversation.id;
+  state.feedbackConversation = { key: snapshot.key, id: conversationId };
+  if (response.revision) state.revision = response.revision;
+  return conversationId;
+}
+
+async function sendFeedback() {
+  const snapshot = state.feedback;
+  if (!snapshot || state.feedbackSubmitting) return;
+  if (!state.run) return;
+  state.feedbackSubmitting = true;
+  updateFeedbackLabels();
+  try {
+    const editor = feedbackEditor();
+    const value = editor ? editor.value : "";
+    const changed = !snapshot.answer || value !== snapshot.answer.raw_response;
+    if (changed) {
+      const saved = await saveFeedback();
+      if (!saved) return;
+    }
+    const answer = state.feedback.answer;
+    if (!answer) {
+      setFeedbackNotice("Save the feedback before sending it.", "warn");
+      return;
+    }
+    let conversationId;
+    try {
+      conversationId = await ensureFeedbackConversation(state.feedback);
+    } catch (error) {
+      const code = error && error.error ? String(error.error.code) : "error";
+      const message = error && error.message ? error.message : "No testing-feedback conversation is available.";
+      setFeedbackNotice(
+        `${code}: ${message}. Version ${answer.answer_version} remains saved; Send did not start a conversation and did not claim a submission.`,
+        "warn");
+      window.__orchTest.lastFeedbackError = code;
+      return;
+    }
+    try {
+      const response = await gateway("feedback.submit", {
+        context: state.feedback.context,
+        answer_version: answer.answer_version,
+        conversation_id: conversationId,
+      }, { runId: state.run.id, revision: state.revision });
+      if (!state.feedback || state.feedback.key !== snapshot.key) return;
+      const result = response.result;
+      if (result.answer) {
+        state.feedback.answer = result.answer;
+        if (result.answer.document) state.feedback.document = result.answer.document;
+      }
+      if (response.revision) state.revision = response.revision;
+      if (!result.conversation) {
+        setFeedbackNotice(
+          `Version ${result.answer.answer_version} remains saved; no usable conversation accepted it. It is not submitted, accepted or approved.`,
+          "warn");
+      } else {
+        setFeedbackNotice(
+          `Version ${result.answer.answer_version} submitted to the testing-feedback planner conversation. Submitted is not accepted; no delivery acceptance, approval, next action or repair dispatch occurred.`,
+          "ok");
+      }
+      window.__orchTest.lastFeedbackSubmit = {
+        version: result.answer.answer_version,
+        delivery: result.answer.delivery.state,
+        conversation: result.conversation ? result.conversation.id : null,
+      };
+      updateFeedbackLabels();
+    } catch (error) {
+      const code = error && error.error ? String(error.error.code) : "error";
+      const message = error && error.message ? error.message : "The feedback could not be submitted.";
+      if (code === "input_busy") {
+        setFeedbackNotice(
+          `input_busy: ${message}. Version ${answer.answer_version} remains saved and unchanged; no concurrent turn is promised.`,
+          "warn");
+      } else if (code === "stale_revision" || code === "stale_document") {
+        setFeedbackNotice(
+          `${code}: ${message}. Reload feedback; the saved version and draft are retained and nothing was approved or advanced.`,
+          "warn");
+      } else {
+        setFeedbackNotice(`${code}: ${message}. The saved version is unchanged.`, "warn");
+      }
+      window.__orchTest.lastFeedbackError = code;
+      updateFeedbackLabels();
+    }
+  } finally {
+    state.feedbackSubmitting = false;
+    updateFeedbackLabels();
+  }
+}
+
+async function reloadFeedback() {
+  const snapshot = state.feedback;
+  if (!snapshot) return;
+  snapshot.loaded = false;
+  snapshot.loading = false;
+  snapshot.stale = false;
+  await loadFeedback(snapshot.key);
+}
+
 
 function showOutputViewerMessage(message) {
   const viewer = document.getElementById("node-output-viewer");
@@ -1701,6 +2285,17 @@ function bind() {
   });
   document.getElementById("chat-send").addEventListener("click", sendChat);
   document.getElementById("chat-save").addEventListener("click", saveAnswer);
+  document.getElementById("feedback-save").addEventListener("click", saveFeedback);
+  document.getElementById("feedback-send").addEventListener("click", sendFeedback);
+  document.getElementById("feedback-reload").addEventListener("click", reloadFeedback);
+  document.getElementById("feedback-editor").addEventListener("input", (event) => {
+    if (!state.feedback) return;
+    const value = event.currentTarget.value;
+    state.feedbackDraft[state.feedback.key] = {
+      text: value,
+      dirty: value !== state.feedback.text,
+    };
+  });
   document.getElementById("approval-button").addEventListener("click", approvalStep);
   document.getElementById("plan-action").addEventListener("click", showPlan);
   document.getElementById("plan-close").addEventListener("click", () => {
@@ -1799,6 +2394,9 @@ window.__orchTest = {
   compactPreviewText,
   showPlan,
   savePlan,
+  saveFeedback,
+  sendFeedback,
+  reloadFeedback,
 };
 
 boot();
