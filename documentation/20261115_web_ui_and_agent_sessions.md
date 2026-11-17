@@ -40,6 +40,19 @@ missing from older records, the gap is labelled as unavailable, the node is not
 linked by array position and no branch is invented. Future placeholders are kept
 separate from the evidenced graph and never gain a fabricated successor or edge.
 
+The longest evidenced causal path that leads to the current node is drawn as a stable
+left-aligned main spine. When the recorded current node is absent, the primary endpoint
+is the latest-started evidenced frontier node, with an unstarted node ranking oldest and
+the node identifier breaking an exact tie. Equal-length alternative paths compare their
+complete ordered node identifiers and the lexicographically smaller sequence becomes
+the spine. Dead-end, failed and retired branches stay to the right of the spine, and
+their real fork and join connectors remain visible; a failed attempt never becomes
+disconnected merely because it is off the main path. Other concurrent current branches
+stay visible on the right and are labelled active. Because the rule is fixed, a refresh
+or resize cannot silently reshuffle the drawing. Unknown legacy components remain
+right-hand labelled gaps rather than receiving guessed connections. Selection does not
+change the spine.
+
 The timeline occupies a bounded left column; selecting a node opens its detail and
 interaction area in the right column. The graph scrolls horizontally when the panel is
 narrow instead of flattening causality, and the timeline scrolls independently of the
@@ -48,28 +61,50 @@ reachable. Future placeholders are grey, completed work is green, active work is
 failed or interrupted work is orange and human-action gates are red. Every node also
 states its condition in text, so colour is never the only signal.
 
-Selecting a node shows that node's retained activity and output references. Selecting
-an earlier node pins that historical view; the Return action resumes the current node,
-and refresh never silently follows history or drops the selected node. Chat, Save and
-Send appear only when the selected current node is the planner or a human-feedback node
-that accepts input. Other agent nodes show their permitted activity and output without
+Selecting a node shows that node's retained activity and recorded Markdown output. A
+recorded output opens in a read-only viewer inside the node detail; an earlier
+historical attempt uses its own document, never the latest attempt's file, and the
+viewer reports missing, changed or unrecorded references in place without changing the
+workflow. Selecting an earlier node pins that historical view; the Return action
+resumes the current node, and refresh, detail loading and output reading never silently
+follow history, reset the timeline viewport or drop the selected node. Only an explicit
+navigation action moves the timeline to the current node. Chat, Save and Send appear
+only when the selected current node is the planner or a human-feedback node that
+accepts input. Other agent nodes show their permitted activity and output without
 input controls, and no unrelated stream stays visible.
 
-The development name carries an auto-updating status label. A floating status control
-parks at the bottom of the page, collapsed to a single button at first, so the timeline
-keeps its height. Expanding it shows the structured watch table and caps the whole
-panel at one quarter of the viewport; the timeline stays independently scrollable
-behind it. Refresh is off by default, observes the watch once per second when started,
-and only reads status; it never advances the workflow.
+The development name carries an auto-updating status label, and the approved-plan action
+sits at the far right of that same header line, wrapping accessibly on narrow screens.
+The action reads the selected development's own canonical plan reference recorded in
+status. It never guesses a project-root plan, uses another development's document or
+substitutes the current content hash for the approval hash. A document that matches the
+recorded approval hash is labelled the approved revision; a different current document
+is labelled an unapproved draft; an unavailable approval identity is labelled as such.
+Saving uses the hash from the observed read, and stale or concurrent edits are reported
+without claiming approval.
+
+A floating status control parks at the bottom of the page, collapsed to a single button
+at first, so the timeline keeps its height. Expanding it shows the structured watch
+table. At ordinary desktop sizes the complete current agent roster stays visible inside
+a quarter-height panel without vertical scrolling; rows are compact, long provider and
+model labels are shortened visually while remaining available in full, and the output
+column is capped by rendered visual line height rather than only by stored newline
+count. On shorter or narrower viewports the panel may grow taller while remaining
+bounded by the window, with a reachable collapse control and internal scrolling when a
+much larger roster cannot fit; the interface never promises unlimited fit. The timeline
+stays independently scrollable behind the panel. Refresh is off by default, observes
+the watch once per second when started, and only reads status; it never advances the
+workflow.
 
 The watch table uses the shared watch columns and rows rather than parsing terminal
-text. Each agent's output cell shows at most five preview lines including a truncation
-marker when more exists, while the complete permitted observation is retained for that
-cell. Hovering or focusing the cell opens a fixed overlay containing that captured
-observation; later refreshes and graph rerenders cannot change the open overlay, so it
-can be inspected, selected and copied. Moving the pointer into the overlay keeps it
-open, and Escape or leaving closes it. Reopening captures a fresh observation. The
-ordinary complete console watch text remains available in an expandable section.
+text. Output previews prefer recognized readable transport text and fall back to a
+compact literal form for unknown or malformed data; the durable output is never
+truncated. Hovering or focusing a cell opens a fixed overlay containing that cell's
+complete permitted observation as captured at entry. Later refreshes and graph
+rerenders cannot change the open overlay, so it can be inspected, selected and copied.
+Moving the pointer into the overlay keeps it open, and Escape or leaving closes it.
+Reopening captures a fresh observation. The ordinary complete console watch text remains
+available in an expandable section.
 
 Next appears under the current selected node only when the authoritative next action
 is enabled. Completed, historical, placeholder and blocked nodes never offer an
@@ -184,20 +219,28 @@ Automated evidence covers structured transport capability probing, adapter-backe
 model catalogs, exact resume, fallback-with-retained-records, busy parking, credential
 redaction, retained exchange limits, real exit acknowledgment, native picker argument
 and cancellation behaviour, loopback token and origin rejection, gateway proxying and
-error mapping, safe Markdown rendering, and real Chrome DOM scenarios for the shell,
-measured directed graph geometry with parallel fork lanes, unequal branch depths and a
-multi-edge join, retry and legacy-gap presentation without fabricated edges, node
+error mapping, safe Markdown rendering of untrusted documents, and real Chrome DOM
+scenarios for the shell, measured directed graph geometry with a left-aligned main
+spine, right-hand dead and failed branches, unequal branch depths, a multi-edge join,
+retry and legacy-gap presentation without fabricated edges, viewport and selection
+preservation across refresh and asynchronous detail loads, delayed replies after a
+development switch, historical recorded-output reading with its own attempt document,
+missing/stale/unrecorded output errors, the header plan action with canonical paths and
+approved-versus-draft hashing, observed-hash saving and stale-save reporting, node
 selection and interaction visibility, pinned history across graph rerenders, the
-left-graph/right-detail workspace, collapsed and quarter-height status panel,
-independent scrolling, the structured watch table with zero/five/more-than-five line
-output previews, frozen output overlay behaviour during refresh, Next placement and
-request count, elapsed-time rules including the planner exception, collapse arrows and
-panel resizing, global archive save and reload without a selected development,
-valid slug generation and collision handling, unchanged absolute paths, retry
-identity reuse, and the announced real bound address for a zero or explicit port.
-Tests use stub adapters and golden gateway fixtures; no live or paid model call is
-made.
+left-graph/right-detail workspace, collapsed and quarter-height status panel with a
+complete desktop roster, compact long labels and one-line output previews, taller
+bounded overflow on short screens, independent scrolling, the structured watch table
+with zero/low/multi-line output observations, frozen output overlay behaviour during
+refresh, Next placement and request count, elapsed-time rules including the planner
+exception, collapse arrows and panel resizing, global archive save and reload without a
+selected development, valid slug generation and collision handling, unchanged absolute
+paths, retry identity reuse, and the announced real bound address for a zero or
+explicit port. Tests use stub adapters and golden gateway fixtures; no live or paid
+model call is made.
 
 No Windows UI verification is claimed from Fedora. Native desktop picker usability,
-native dialog appearance and the visible page on the operator desktop remain operator
-acceptance evidence rather than automated proof.
+native dialog appearance, the browser on the operator desktop and the real gateway's
+resolution of actual historical plan and output references remain operator or
+integration evidence rather than automated proof. The browser tests prove DOM geometry
+and interaction in headless Chrome, not human visual acceptance.
