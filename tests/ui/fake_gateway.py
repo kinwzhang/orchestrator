@@ -45,6 +45,134 @@ CASE_BY_OPERATION = {
 }
 
 
+FEEDBACK_DOCUMENT_PATH = "/tmp/orch-gateway/testing-feedback.md"
+
+
+def _feedback_state_path(data_dir: Path) -> Path:
+    return data_dir / "feedback.json"
+
+
+def _read_feedback_state(data_dir: Path) -> dict | None:
+    path = _feedback_state_path(data_dir)
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return None
+
+
+def _write_feedback_state(data_dir: Path, value: dict) -> None:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    _feedback_state_path(data_dir).write_text(
+        json.dumps(value, ensure_ascii=False), encoding="utf-8")
+
+
+def _feedback_case(cases: dict, role: str, prefix: str) -> dict:
+    if role:
+        case_id = role if role.startswith((prefix, "feedback_")) else f"{prefix}{role}"
+        if case_id in cases:
+            return json.loads(json.dumps(cases[case_id]))
+        return json.loads(json.dumps(cases[f"feedback_{role}"]))
+    return None
+
+
+def _feedback_get_response(cases: dict, request: dict, data_dir: Path) -> dict:
+    delay = int(os.environ.get("ORCH_FAKE_FEEDBACK_GET_DELAY_MS") or "0")
+    if delay > 0:
+        time.sleep(delay / 1000)
+    params = request.get("params") or {}
+    context = params.get("context")
+    role = os.environ.get("ORCH_FAKE_FEEDBACK_GET_CASE")
+    chosen = _feedback_case(cases, role, "feedback_get_") if role else None
+    if chosen is not None:
+        golden = chosen
+        if golden["response"].get("result"):
+            golden["response"]["result"]["context"] = context
+        return golden
+    stored = _read_feedback_state(data_dir)
+    golden = json.loads(json.dumps(cases["feedback_get_success"]))
+    result = golden["response"]["result"]
+    result["context"] = context
+    if stored:
+        result["text"] = stored["text"]
+        result["document"] = {"path": stored["path"], "sha256": stored["hash"]}
+        answer = result["answer"]
+        answer["answer_version"] = stored["version"]
+        answer["raw_response"] = stored["text"]
+        answer["document"] = {"path": stored["path"], "sha256": stored["hash"]}
+        answer["delivery"] = {
+            "conversation_id": None,
+            "id": answer["delivery"]["id"],
+            "state": stored.get("delivery", "saved"),
+        }
+    return golden
+
+
+def _feedback_save_response(cases: dict, request: dict, data_dir: Path) -> dict:
+    role = os.environ.get("ORCH_FAKE_FEEDBACK_SAVE_CASE")
+    if role:
+        chosen = _feedback_case(cases, role, "feedback_save_")
+        if chosen is not None:
+            return chosen
+    params = request.get("params") or {}
+    text = str(params.get("text", ""))
+    prior = params.get("prior_answer_version")
+    case_id = "feedback_save_first_version" if prior is None else "feedback_save_correction"
+    golden = json.loads(json.dumps(cases[case_id]))
+    result = golden["response"]["result"]
+    result["context"] = params.get("context")
+    version = (int(prior) if prior else 0) + 1
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    answer = result["answer"]
+    answer["answer_version"] = version
+    answer["raw_response"] = text
+    answer["document"] = {"path": FEEDBACK_DOCUMENT_PATH, "sha256": digest}
+    answer["delivery"] = {
+        "conversation_id": None,
+        "id": answer["delivery"]["id"],
+        "state": "saved",
+    }
+    _write_feedback_state(data_dir, {
+        "context": params.get("context"),
+        "text": text,
+        "version": version,
+        "hash": digest,
+        "path": FEEDBACK_DOCUMENT_PATH,
+        "delivery": "saved",
+    })
+    return golden
+
+
+def _feedback_submit_response(cases: dict, request: dict, data_dir: Path) -> dict:
+    role = os.environ.get("ORCH_FAKE_FEEDBACK_SUBMIT_CASE")
+    chosen = _feedback_case(cases, role, "feedback_submit_") if role else None
+    if chosen is not None:
+        golden = chosen
+        if golden["response"].get("result"):
+            golden["response"]["result"]["context"] = (
+                request.get("params") or {}).get("context")
+        return golden
+    golden = json.loads(json.dumps(cases["feedback_submit_success"]))
+    result = golden["response"]["result"]
+    params = request.get("params") or {}
+    result["context"] = params.get("context")
+    stored = _read_feedback_state(data_dir) or {}
+    version = int(params.get("answer_version") or 1)
+    text = stored.get("text", result["answer"]["raw_response"])
+    digest = stored.get("hash", result["answer"]["document"]["sha256"])
+    answer = result["answer"]
+    answer["answer_version"] = version
+    answer["raw_response"] = text
+    answer["document"] = {"path": FEEDBACK_DOCUMENT_PATH, "sha256": digest}
+    answer["delivery"] = {
+        "conversation_id": result["conversation"]["id"],
+        "id": answer["delivery"]["id"],
+        "state": "submitted",
+    }
+    if stored:
+        stored["delivery"] = "submitted"
+        _write_feedback_state(data_dir, stored)
+    return golden
+
+
 def _write_request(data_dir: Path, request: dict) -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
     with (data_dir / "requests.ndjson").open("a", encoding="utf-8") as stream:
@@ -218,6 +346,15 @@ def main(argv: list[str]) -> int:
         golden = _file_save_response(cases, request)
     elif operation == "node.output.read":
         golden = _node_output_response(cases, request)
+    elif operation == "feedback.get":
+        golden = _feedback_get_response(cases, request, data_dir)
+    elif operation == "feedback.save":
+        golden = _feedback_save_response(cases, request, data_dir)
+    elif operation == "feedback.submit":
+        golden = _feedback_submit_response(cases, request, data_dir)
+    elif operation == "conversation.start" and (
+            (request.get("params") or {}).get("purpose") == "testing_feedback"):
+        golden = json.loads(json.dumps(cases["conversation_start_feedback_success"]))
     else:
         case_id = CASE_BY_OPERATION.get(operation)
         if case_id is None:
