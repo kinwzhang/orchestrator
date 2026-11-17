@@ -1118,6 +1118,37 @@
       "version": 1
     }
   },
+  "files_read_plan_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "files.read",
+      "params": {
+        "kind": "plan",
+        "path": "/tmp/project/.plans/demo/plan.md"
+      },
+      "request_id": "35462da7-1a2d-5026-9e44-52788e8e7786",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "files.read",
+      "replayed": false,
+      "request_id": "35462da7-1a2d-5026-9e44-52788e8e7786",
+      "result": {
+        "document": {
+          "path": "/tmp/orch-gateway/plan.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "editable": true,
+        "text": "# Plan\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
   "files_read_success": {
     "exit_status": 0,
     "request": {
@@ -1413,6 +1444,173 @@
       },
       "revision": null,
       "run_id": null,
+      "version": 1
+    }
+  },
+  "node_output_read_historical_attempt": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "node.output.read",
+      "params": {
+        "document": {
+          "path": "/tmp/orch-gateway/round-1/handover/w01-3.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "node_id": "attempt-code-a1"
+      },
+      "request_id": "d827ff85-1ad5-58d6-80d6-c969d8d43dee",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "node.output.read",
+      "replayed": false,
+      "request_id": "d827ff85-1ad5-58d6-80d6-c969d8d43dee",
+      "result": {
+        "document": {
+          "path": "/tmp/orch-gateway/round-1/handover/w01-3.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "editable": false,
+        "text": "# Handover\n\nEarlier attempt output, not the latest attempt document.\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "node_output_read_missing_file": {
+    "exit_status": 2,
+    "request": {
+      "expected_revision": null,
+      "operation": "node.output.read",
+      "params": {
+        "document": {
+          "path": "/tmp/orch-gateway/w01-10.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "node_id": "node-1"
+      },
+      "request_id": "b6d2cade-c5d0-5890-bdca-26c5c5559466",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "validation",
+        "code": "invalid_request",
+        "details": {},
+        "message": "recorded node output file is missing",
+        "retryable": false
+      },
+      "operation": "node.output.read",
+      "replayed": false,
+      "request_id": "b6d2cade-c5d0-5890-bdca-26c5c5559466",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "node_output_read_stale_document": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": null,
+      "operation": "node.output.read",
+      "params": {
+        "document": {
+          "path": "/tmp/orch-gateway/w01-10.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "node_id": "node-1"
+      },
+      "request_id": "253b2077-f7b8-513e-9b55-ebbbb36347b7",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "stale_document",
+        "details": {},
+        "message": "recorded node output no longer matches its expected hash",
+        "retryable": true
+      },
+      "operation": "node.output.read",
+      "replayed": false,
+      "request_id": "253b2077-f7b8-513e-9b55-ebbbb36347b7",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "node_output_read_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "node.output.read",
+      "params": {
+        "document": {
+          "path": "/tmp/orch-gateway/w01-10.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "node_id": "node-1"
+      },
+      "request_id": "03fdf534-1c65-51a9-959f-df4fd368d785",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "node.output.read",
+      "replayed": false,
+      "request_id": "03fdf534-1c65-51a9-959f-df4fd368d785",
+      "result": {
+        "document": {
+          "path": "/tmp/orch-gateway/w01-10.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "editable": false,
+        "text": "# Handover\n\nFinished worker output for this exact historical attempt.\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "node_output_read_unrecorded_reference": {
+    "exit_status": 2,
+    "request": {
+      "expected_revision": null,
+      "operation": "node.output.read",
+      "params": {
+        "document": {
+          "path": "/tmp/orch-gateway/w01-10.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "node_id": "node-1"
+      },
+      "request_id": "aaea1972-76db-5182-b3cc-e085efaab51b",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "validation",
+        "code": "invalid_request",
+        "details": {},
+        "message": "requested document is not a recorded output of this node",
+        "retryable": false
+      },
+      "operation": "node.output.read",
+      "replayed": false,
+      "request_id": "aaea1972-76db-5182-b3cc-e085efaab51b",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
       "version": 1
     }
   },
@@ -1793,6 +1991,360 @@
             "visit_id": "v1"
           }
         ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_plan_approval_unavailable": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "97c6cccd-f2e4-5958-a521-7e2b51131c28",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "97c6cccd-f2e4-5958-a521-7e2b51131c28",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "plan_document": {
+          "approved_sha256": null,
+          "document": {
+            "path": "/tmp/orch-gateway/plan.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_plan_approved": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "6d692d74-1575-5fc0-b2ca-29d95d28fdfe",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "6d692d74-1575-5fc0-b2ca-29d95d28fdfe",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "plan_document": {
+          "approved_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "document": {
+            "path": "/tmp/orch-gateway/plan.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_plan_missing": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "7c29a9fd-9f18-5f76-a8c3-7637e0ba425f",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "7c29a9fd-9f18-5f76-a8c3-7637e0ba425f",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "plan_document": null,
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_plan_unapproved_draft": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "73f8333a-5a08-5f2d-8dfc-b3f2ad738997",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "73f8333a-5a08-5f2d-8dfc-b3f2ad738997",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "plan_document": {
+          "approved_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "document": {
+            "path": "/tmp/orch-gateway/plan.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
         "planner_sessions": [
           {
             "attempt_id": "a1",
