@@ -929,3 +929,12 @@ bounded by the viewport, with accessible overflow for content that cannot
 physically fit. Keep the timeline independently scrollable and the collapse
 control reachable. This supersedes the unconditional quarter-height cap only for
 overflow. No execution approval is implied.
+
+## Cycle-five feedback intake — 20261117, no new answered question
+
+The operator's cycle-five human-test feedback was supplied as observed failed
+items and requested changes, not as an answer to a planner question. It is
+preserved verbatim in the designated testing-feedback product record. No new
+question was asked and no operator answer is invented here. Q034, Q035 and Q036
+remain the latest effective answers; this section records provenance only and
+grants no approval, repair dispatch or acceptance.

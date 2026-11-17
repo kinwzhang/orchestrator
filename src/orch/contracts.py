@@ -2774,6 +2774,9 @@ GATEWAY_OPERATIONS: tuple[str, ...] = (
     "chat.send",
     "answers.save",
     "answers.notify",
+    "feedback.get",
+    "feedback.save",
+    "feedback.submit",
     "models.catalog",
     "settings.get",
     "settings.models.set",
@@ -2796,7 +2799,8 @@ GATEWAY_OPERATIONS: tuple[str, ...] = (
 RUN_BOUND_OPERATIONS = frozenset({
     "status.get", "workflow.action", "conversation.start", "conversation.attach",
     "conversation.history", "conversation.finish_planning", "conversation.exit",
-    "chat.send", "answers.save", "answers.notify", "files.read", "files.save",
+    "chat.send", "answers.save", "answers.notify", "feedback.get", "feedback.save",
+    "feedback.submit", "files.read", "files.save",
     "node.output.read", "audit.get", "audit.decide", "integration.verify",
     "integration.review",
     "integration.decide", "archive.create", "cleanup.preview", "cleanup.confirm",
@@ -2806,7 +2810,8 @@ RUN_BOUND_OPERATIONS = frozenset({
 MUTATING_OPERATIONS = frozenset({
     "development.create", "workflow.action", "conversation.start",
     "conversation.finish_planning", "conversation.exit", "chat.send",
-    "answers.save", "answers.notify", "settings.models.set", "settings.archive.set",
+    "answers.save", "answers.notify", "feedback.save", "feedback.submit",
+    "settings.models.set", "settings.archive.set",
     "files.save", "audit.decide", "integration.verify", "integration.review",
     "integration.decide", "archive.create", "cleanup.confirm",
 })
@@ -3059,6 +3064,71 @@ class GatewayWatchSnapshot(StrictModel):
         return self
 
 
+class GatewayAnswer(StrictModel):
+    question_id: str = Field(min_length=1)
+    answer_version: int = Field(ge=1)
+    document: Ref
+    raw_response: str
+    redacted: bool
+    saved_revision: str = Field(min_length=1)
+    delivery: dict
+
+
+FEEDBACK_QUESTION_ID = "testing_feedback"
+
+
+class FeedbackContext(StrictModel):
+    """Exact identity of one run's current human-test feedback gate.
+
+    ``node_id`` and ``visit_id`` name one evidenced NOTIFY visit, ``candidate_sha``
+    is the forty-character lower-case hex candidate under test and ``cycle`` is the
+    positive lifecycle cycle of that exact gate. Authority always comes from the
+    run record, never from browser selection, node order, Git HEAD or a timestamp.
+    """
+
+    node_id: str = Field(min_length=1)
+    visit_id: str = Field(min_length=1)
+    candidate_sha: str = Field(pattern=r"^[0-9a-f]{40}$")
+    cycle: int = Field(ge=1)
+
+    @field_validator("node_id", "visit_id")
+    @classmethod
+    def non_blank(cls, value):
+        if not value.strip():
+            raise ValueError("feedback context identities must not be blank")
+        return value
+
+
+def _feedback_answer_identity(answer: GatewayAnswer, document: Ref | None) -> None:
+    if answer.question_id != FEEDBACK_QUESTION_ID:
+        raise ValueError(
+            f"feedback answers must use the reserved question_id {FEEDBACK_QUESTION_ID!r}")
+    if document is not None and answer.document.path != document.path:
+        raise ValueError("feedback answer must reference the canonical feedback document")
+
+
+class GatewayFeedbackObservation(StrictModel):
+    """Optional status projection of the current authoritative human-test gate.
+
+    Present only when the run has one evidenced current AWAITING_TEST / NOTIFY
+    visit. ``document`` is the canonical feedback file when it exists and
+    ``answer`` is the latest saved version for this context. Older status records
+    load with the whole projection null and never gain active controls.
+    """
+
+    context: FeedbackContext
+    document: Ref | None = None
+    answer: GatewayAnswer | None = None
+
+    @model_validator(mode="after")
+    def answer_belongs_to_document(self):
+        if self.answer is not None:
+            if self.document is None:
+                raise ValueError("a feedback answer requires a canonical document")
+            _feedback_answer_identity(self.answer, self.document)
+        return self
+
+
 class GatewayStatus(StrictModel):
     run: GatewayRun
     actions: list[GatewayAction] = Field(default_factory=list)
@@ -3079,20 +3149,15 @@ class GatewayStatus(StrictModel):
     # project root or another development's plan.
     plan_document: GatewayPlanDocument | None = None
 
+    # Optional additive current human-test feedback projection. ``None`` means
+    # the run has no evidenced current gate or the observation predates this
+    # field; historical NOTIFY visits stay read-only and never gain controls.
+    testing_feedback: GatewayFeedbackObservation | None = None
+
     @model_validator(mode="after")
     def causal_graph_is_valid(self):
         _validate_causal_graph(self.nodes, self.current_node_id)
         return self
-
-
-class GatewayAnswer(StrictModel):
-    question_id: str = Field(min_length=1)
-    answer_version: int = Field(ge=1)
-    document: Ref
-    raw_response: str
-    redacted: bool
-    saved_revision: str = Field(min_length=1)
-    delivery: dict
 
 
 class GatewayConversation(StrictModel):
@@ -3102,6 +3167,69 @@ class GatewayConversation(StrictModel):
     adapter_session_id: str | None = None
     state: Literal["starting", "ready", "busy", "exiting", "exited", "interrupted", "failed"]
     resumed: bool
+
+
+class GatewayFeedbackGet(StrictModel):
+    """One read of the canonical feedback document for an exact context.
+
+    An absent document yields an empty text and null reference; the read never
+    creates the file and never falls back to planning Q&A or a project-root file.
+    """
+
+    context: FeedbackContext
+    document: Ref | None = None
+    text: str
+    answer: GatewayAnswer | None = None
+
+    @model_validator(mode="after")
+    def absent_document_is_empty(self):
+        if self.document is None:
+            if self.text:
+                raise ValueError("an absent feedback document has empty text")
+            if self.answer is not None:
+                raise ValueError("an absent feedback document has no saved answer")
+        elif self.answer is not None:
+            _feedback_answer_identity(self.answer, self.document)
+        return self
+
+
+class GatewayFeedbackSave(StrictModel):
+    """One saved feedback version; saving never starts a model or approves."""
+
+    context: FeedbackContext
+    answer: GatewayAnswer
+
+    @model_validator(mode="after")
+    def saved_answer_shape(self):
+        _feedback_answer_identity(self.answer, None)
+        if self.answer.delivery.get("state") != "saved":
+            raise ValueError("feedback.save returns a saved delivery")
+        return self
+
+
+class GatewayFeedbackSubmit(StrictModel):
+    """Result of submitting one exact durable saved feedback version.
+
+    ``conversation`` is null when no usable conversation was available or the
+    broker did not accept the turn; in that case the answer keeps its saved
+    delivery state and nothing is claimed as submitted.
+    """
+
+    context: FeedbackContext
+    answer: GatewayAnswer
+    conversation: GatewayConversation | None = None
+
+    @model_validator(mode="after")
+    def submit_shape(self):
+        _feedback_answer_identity(self.answer, None)
+        state = self.answer.delivery.get("state")
+        if state not in {"saved", "submitted"}:
+            raise ValueError("feedback.submit returns saved or submitted delivery")
+        if self.conversation is None and state != "saved":
+            raise ValueError("without a conversation the saved version is not submitted")
+        if self.conversation is not None and state != "submitted":
+            raise ValueError("an accepted submission is marked submitted")
+        return self
 
 
 class GatewayModel(StrictModel):
@@ -3234,6 +3362,18 @@ class ConversationStartParams(StrictModel):
     purpose: Literal["planning", "testing_feedback"]
     adapter: Literal["codex", "opencode"]
     resume_id: str | None = None
+    # Additive round-six binding. ``None`` is the legacy planning default; a
+    # testing-feedback conversation requires the exact gate context and a
+    # planning conversation refuses one.
+    feedback_context: FeedbackContext | None = None
+
+    @model_validator(mode="after")
+    def feedback_context_shape(self):
+        if self.purpose == "testing_feedback" and self.feedback_context is None:
+            raise ValueError("testing_feedback requires feedback_context")
+        if self.purpose == "planning" and self.feedback_context is not None:
+            raise ValueError("planning requires feedback_context null")
+        return self
 
 
 class ConversationIdParams(StrictModel):
@@ -3267,6 +3407,30 @@ class AnswersNotifyParams(StrictModel):
     question_id: str = Field(min_length=1)
     answer_version: int = Field(ge=1)
     conversation_id: str | None = None
+
+
+class FeedbackGetParams(StrictModel):
+    context: FeedbackContext
+
+
+class FeedbackSaveParams(StrictModel):
+    context: FeedbackContext
+    text: str
+    expected_document_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    prior_answer_version: int | None = Field(default=None, ge=1)
+
+
+class FeedbackSubmitParams(StrictModel):
+    context: FeedbackContext
+    answer_version: int = Field(ge=1)
+    conversation_id: str | None = None
+
+    @field_validator("conversation_id")
+    @classmethod
+    def non_blank(cls, value):
+        if value is not None and not value.strip():
+            raise ValueError("conversation_id must be non-empty or null")
+        return value
 
 
 class ModelsCatalogParams(StrictModel):
@@ -3450,6 +3614,9 @@ GATEWAY_PARAMS: dict[str, type[StrictModel]] = {
     "chat.send": ChatSendParams,
     "answers.save": AnswersSaveParams,
     "answers.notify": AnswersNotifyParams,
+    "feedback.get": FeedbackGetParams,
+    "feedback.save": FeedbackSaveParams,
+    "feedback.submit": FeedbackSubmitParams,
     "models.catalog": ModelsCatalogParams,
     "settings.get": SettingsScopeParams,
     "settings.models.set": SettingsModelsSetParams,
@@ -3487,6 +3654,9 @@ _GATEWAY_RESULTS: dict[str, type[StrictModel]] = {
                             "models": list[GatewayModel]}}),
     "files.pick": GatewayPickerResult,
     "node.output.read": GatewayNodeOutput,
+    "feedback.get": GatewayFeedbackGet,
+    "feedback.save": GatewayFeedbackSave,
+    "feedback.submit": GatewayFeedbackSubmit,
     "audit.get": type("AuditGetResult", (StrictModel,), {
         "__annotations__": {"audit_id": str | None,
                             "result": Literal["clean", "discrepant", "inconclusive"] | None,
@@ -3509,7 +3679,8 @@ class GatewayRequest(StrictModel):
         "operation.receipt", "development.list", "development.create", "status.get",
         "workflow.action", "conversation.start", "conversation.attach",
         "conversation.history", "conversation.finish_planning", "conversation.exit",
-        "chat.send", "answers.save", "answers.notify", "models.catalog",
+        "chat.send", "answers.save", "answers.notify", "feedback.get",
+        "feedback.save", "feedback.submit", "models.catalog",
         "settings.get", "settings.models.set", "settings.archive.set", "files.pick",
         "files.read", "files.save", "node.output.read", "audit.get", "audit.decide",
         "integration.verify", "integration.review", "integration.decide",

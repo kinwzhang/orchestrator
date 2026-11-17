@@ -374,3 +374,53 @@ restructuring and opaque review identifiers. No implementation, worker dispatch,
 execution approval, run-state, journal or counter change is authorized by this
 requirement text. Overall human acceptance remains pending and is not implied by
 this amendment.
+
+## R6 cycle-five feedback amendment — 20261117
+
+This amendment records the operator's cycle-five human-test findings and the
+effective feedback requirements for the current repair. The original wording is
+preserved in the designated testing-feedback product record; the two screenshot
+references stay external to product delivery because the exact assigned write
+scope contains no product image asset path. Overall acceptance remains pending.
+
+### Traceable timeline connectors
+
+Every actual directed causal relationship on the timeline must be visually
+traceable from its source to its destination and must show a direction marker.
+Connector routes must avoid node bodies, unrelated edges must not overlap into a
+shared undifferentiated line, and a genuine fork or join must show its junction
+and each branch unambiguously. Crossings are distinguishable from junctions, and
+direction is never communicated only by a text predecessor list or by a marker on
+an unrelated shared segment. The recorded graph remains the authority: unknown
+relationships stay labelled unknown, and the left main spine, right-side branches,
+selection and viewport stability are preserved. Routing density grows scrollable
+space rather than dropping edges.
+
+### Current human-test gate feedback
+
+At the run's authoritative AWAITING_TEST / NOTIFY gate, selecting the current
+human-test node must offer a testing-feedback editor with Save and Send controls.
+The gate is identified from run phase, exact visit and node identity; a historical
+NOTIFY visit with a matching label remains read-only and never gains current
+controls. The editor loads the canonical current feedback record, preserves
+multiline text and corrections across selection changes, refresh, reconnect and
+server restart, and distinguishes saved, submitted and accepted states. It binds
+input to the exact run, candidate and test cycle.
+
+Saving feedback is durable and requires no model capability. Sending uses a
+testing-feedback planner-capable conversation and never replaces saved text when
+that capability is missing, busy or fails. Neither saving nor sending executes
+done, grants execution approval, advances a stage, reopens work or dispatches
+repairs. Stale candidate, cycle, visit, revision, document hash or answer version
+is refused before effects; repeating an identical request or submitting the same
+saved version cannot duplicate feedback or create a duplicate model turn.
+Planning question-and-answer records remain separate and are never used as the
+feedback record.
+
+### Preserved scope and authority
+
+The earlier deferred items remain deferred, including session reuse, runtime-policy
+changes, watchdog, full worktree enforcement, presentation-only issue-table
+restructuring and opaque review identifiers. No implementation, worker dispatch,
+execution approval, run-state, journal or counter change is authorized by this
+requirement text. Human acceptance remains pending and is not implied here.

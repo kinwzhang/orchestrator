@@ -139,3 +139,44 @@ Resolving real runs, nodes and plan files, the authoritative approval binding, t
 visible approved-plan action and revision label, the safe Markdown output viewer,
 the compact status panel, timeline main-spine rendering and all retest evidence
 remain other workstreams. Human acceptance is still pending.
+
+## R6 feedback contract foundations (20261117)
+
+The operator's cycle-five retest recorded a not-passed result for ambiguous
+timeline connectors and the missing current NOTIFY / AWAITING_TEST interaction.
+This section records only verified shared-contract and fixture foundations
+delivered by the contracts workstream. It does not check those open items, does
+not claim connector routing, the feedback editor, real gate projection, durable
+feedback persistence or broker delivery, and does not claim human acceptance.
+
+- A strict feedback gate context was added: one evidenced node identity, one visit
+  identity, the forty-character candidate hash and the positive lifecycle cycle.
+  Blank identities, a malformed candidate hash, a non-positive cycle and unknown
+  fields are refused.
+- Status gained an optional current-feedback projection carrying that context, an
+  optional canonical feedback document and an optional latest saved answer. It is
+  absent by default for older observations and explicitly absent when no current
+  gate is evidenced; historical NOTIFY visits gain no projection or controls.
+- Three strict operations were added: a read-only feedback read with a null
+  authority revision, a mutating save returning a saved version and a mutating
+  submit of one exact saved version. Saving and submitting require the run and its
+  current revision; reads never create documents.
+- The save request requires the zero document hash and a null prior version for
+  first creation, then the exact observed hash and latest context-local version.
+  The answer uses the reserved feedback question identity, the canonical document,
+  a monotonic version and a stable delivery state; a saved response can never
+  claim a model turn, and a submit without an accepted conversation keeps the
+  saved state.
+- Conversation start gained an optional feedback context. A testing-feedback
+  conversation requires a matching context and a planning conversation
+  refuses one, preserving legacy planning requests.
+- Shared golden examples cover current, absent-answer, unavailable and legacy
+  status observations plus read, first save, correction, accepted submit,
+  unavailable conversation, stale context, unavailable context, stale document and
+  busy conversation. One role-named fixture and the fake command expose the same
+  cases; published graph and request schemas are generated from the contracts.
+
+Resolving the real current gate, versioned feedback persistence and redaction,
+broker delivery and reconciliation, connector geometry, the visible feedback
+editor and all retest evidence remain other workstreams. Human acceptance is still
+pending.
