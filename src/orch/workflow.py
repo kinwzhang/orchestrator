@@ -4074,7 +4074,11 @@ class Engine:
                 self.save()
                 return
             except (ContractError, CheckError, OSError) as exc:
-                self.event("worker_check_failed", agent=worker.id, error=str(exc))
+                # Bind the failure to the exact attempt and check identity so a
+                # later evidence projection can attach it without guessing.
+                self.event("worker_check_failed", agent=worker.id,
+                           attempt=info.get("attempt_id"), issue=f"check-{worker.id}",
+                           error=str(exc))
                 key = f"check-{worker.id}"
                 issue = self._active_check_issue(
                     worker, key, attempt, str(exc),
