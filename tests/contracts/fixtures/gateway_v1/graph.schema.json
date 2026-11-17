@@ -1,5 +1,39 @@
 {
   "$defs": {
+    "FeedbackContext": {
+      "additionalProperties": false,
+      "description": "Exact identity of one run's current human-test feedback gate.\n\n``node_id`` and ``visit_id`` name one evidenced NOTIFY visit, ``candidate_sha``\nis the forty-character lower-case hex candidate under test and ``cycle`` is the\npositive lifecycle cycle of that exact gate. Authority always comes from the\nrun record, never from browser selection, node order, Git HEAD or a timestamp.",
+      "properties": {
+        "candidate_sha": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Candidate Sha",
+          "type": "string"
+        },
+        "cycle": {
+          "minimum": 1,
+          "title": "Cycle",
+          "type": "integer"
+        },
+        "node_id": {
+          "minLength": 1,
+          "title": "Node Id",
+          "type": "string"
+        },
+        "visit_id": {
+          "minLength": 1,
+          "title": "Visit Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "visit_id",
+        "candidate_sha",
+        "cycle"
+      ],
+      "title": "FeedbackContext",
+      "type": "object"
+    },
     "GatewayAction": {
       "additionalProperties": false,
       "properties": {
@@ -30,6 +64,89 @@
         "enabled"
       ],
       "title": "GatewayAction",
+      "type": "object"
+    },
+    "GatewayAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "answer_version": {
+          "minimum": 1,
+          "title": "Answer Version",
+          "type": "integer"
+        },
+        "delivery": {
+          "additionalProperties": true,
+          "title": "Delivery",
+          "type": "object"
+        },
+        "document": {
+          "$ref": "#/$defs/Ref"
+        },
+        "question_id": {
+          "minLength": 1,
+          "title": "Question Id",
+          "type": "string"
+        },
+        "raw_response": {
+          "title": "Raw Response",
+          "type": "string"
+        },
+        "redacted": {
+          "title": "Redacted",
+          "type": "boolean"
+        },
+        "saved_revision": {
+          "minLength": 1,
+          "title": "Saved Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id",
+        "answer_version",
+        "document",
+        "raw_response",
+        "redacted",
+        "saved_revision",
+        "delivery"
+      ],
+      "title": "GatewayAnswer",
+      "type": "object"
+    },
+    "GatewayFeedbackObservation": {
+      "additionalProperties": false,
+      "description": "Optional status projection of the current authoritative human-test gate.\n\nPresent only when the run has one evidenced current AWAITING_TEST / NOTIFY\nvisit. ``document`` is the canonical feedback file when it exists and\n``answer`` is the latest saved version for this context. Older status records\nload with the whole projection null and never gain active controls.",
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GatewayAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "context": {
+          "$ref": "#/$defs/FeedbackContext"
+        },
+        "document": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ref"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "context"
+      ],
+      "title": "GatewayFeedbackObservation",
       "type": "object"
     },
     "GatewayNode": {
@@ -409,6 +526,17 @@
     },
     "run": {
       "$ref": "#/$defs/GatewayRun"
+    },
+    "testing_feedback": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GatewayFeedbackObservation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "watch_snapshot": {
       "anyOf": [
