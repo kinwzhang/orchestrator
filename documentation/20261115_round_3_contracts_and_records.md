@@ -273,6 +273,62 @@ run, node and file is the workflow workstream's work, and the visible action and
 safe Markdown viewer are the interface workstream's work. Neither is claimed
 implemented by this guide.
 
+## Human-test feedback records
+
+The current human-test gate now has its own shared record language. A feedback
+record is bound to exactly one run, one evidenced human-test visit, the candidate
+under test and the lifecycle cycle of that gate. Blank, missing or malformed
+identities are refused, and a caller cannot substitute browser selection, node
+order, the current Git revision or the newest timestamp for that authority. When
+no current gate is evidenced, the honest answer is unavailable; a historical
+NOTIFY visit is not promoted into the current gate merely because its label
+matches.
+
+A status observation may carry an optional projection of the current gate: its
+context, the canonical feedback document when one exists, and the latest saved
+answer for that context. Older observations and runs without a current gate have
+no projection and keep existing behavior. The projection is a read; observing it
+never creates the feedback file, changes a revision or writes lifecycle evidence.
+
+Feedback reading returns the canonical document text exactly, or an explicitly
+empty read when the document does not yet exist. Callers cannot choose a path,
+and the read never falls back to the planning question record or a project-root
+file. A saved feedback answer keeps the complete multiline operator wording, the
+canonical document reference, a context-local version, the saved revision and a
+stable delivery state.
+
+Saving and sending are different states. Saving the editor document persists a new
+version and reports it as saved; it does not start a model, notify the planner or
+approve anything. First creation must confirm that no document exists yet and that
+no earlier version is current; later saves must match the document content the
+editor actually loaded and the latest saved version. An older cycle's existing
+file is retained and treated as observable prior content rather than erased, and a
+correction creates a new version instead of rewriting history. Recognizable
+credentials are removed before persistence and the record says it was redacted
+rather than claiming a verbatim original.
+
+Sending submits one exact durable saved version, never loose editor text. If the
+feedback conversation is missing, unavailable or busy, the saved version remains
+saved and the interface must say so rather than claim a submission. Only an
+accepted conversation marks the version submitted; consumption is claimed only
+with an actual receipt. Repeating an identical request, or submitting the same
+version again, cannot duplicate feedback or create a duplicate model turn. A
+changed request under the same identity is a conflict, stale content is reported
+with reload guidance, and an interrupted delivery is reconciled before any resend.
+
+A testing-feedback conversation is bound to the same run, gate context and purpose,
+and uses the planner-capable configuration rather than quietly reusing a planning
+session that happens to share the run and round. Planning conversations keep their
+existing requests and answers; the two purposes are refused when their required
+binding is missing or when the wrong binding is supplied.
+
+These are strict shared records, generated examples and a fake command. Resolving
+the real current gate, writing durable versioned feedback, redacting configured
+secrets, delivering to a real conversation and drawing the new feedback editor
+remain the workflow and interface workstreams' work. Saving or sending feedback
+can never execute done, grant execution approval, advance a stage, reopen work or
+dispatch a repair.
+
 ## Packaging policy
 
 The browser work uses only the standard library for its local server and plain
@@ -293,12 +349,14 @@ their actual outcomes are recorded in the worker handover.
 The browser interface, conversation broker, workflow authority, archival execution
 and cleanup execution are separate workstreams. This guide does not claim they are
 implemented or accepted here. Human testing feedback for the round-three
-candidates, including the cycle-four reopen and its separately labelled
-clarification, has been recorded verbatim in the designated product record; every
-overall result was not passed. The cycle-four status-panel screenshot and the
-earlier timeline reference are retained externally because this workstream's exact
-write scope does not include a product image asset; no relative product image is
-claimed. Human acceptance remains pending and is not claimed here. The compact
+candidates, including the cycle-four reopen, the cycle-five connector and
+NOTIFY-gate findings and their separately labelled clarifications, has been
+recorded verbatim in the designated product record; every overall result was not
+passed. The cycle-four status-panel screenshot, the earlier timeline reference and
+the two cycle-five screenshots are retained externally because this workstream's
+exact write scope does not include a product image asset; no relative product image
+is claimed. Human acceptance remains pending and is not claimed here. The connector
+routing, current-gate projection, feedback editor and save/send delivery, compact
 status rows, overflow growth allowed by Q036, timeline spine, plan action placement
 and output viewer are other workstreams' visible behavior, not this guide's
 delivery. Native Windows execution was not available in this environment, so no

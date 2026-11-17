@@ -183,7 +183,8 @@ def main(argv: list[str]) -> int:
         elif request.operation in {
                 "status.get", "workflow.action", "conversation.start",
                 "conversation.finish_planning", "conversation.exit", "chat.send",
-                "answers.save", "answers.notify", "files.save", "audit.decide",
+                "answers.save", "answers.notify", "feedback.save", "feedback.submit",
+                "files.save", "audit.decide",
                 "integration.verify", "integration.review", "integration.decide",
                 "archive.create", "cleanup.preview", "cleanup.confirm"}:
             token = state["run"]

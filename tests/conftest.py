@@ -224,6 +224,44 @@ def gateway_v1_plan_cases(gateway_v1_cases):
             for role, case_id in GATEWAY_PLAN_CASES.items()}
 
 
+GATEWAY_FEEDBACK_CASES = {
+    "current": "status_get_feedback_current",
+    "absent_answer": "status_get_feedback_absent_answer",
+    "unavailable": "status_get_feedback_unavailable",
+    "legacy": "status_get_legacy",
+    "get_success": "feedback_get_success",
+    "get_empty": "feedback_get_empty",
+    "save_first": "feedback_save_first_version",
+    "save_correction": "feedback_save_correction",
+    "submit_accepted": "feedback_submit_success",
+    "submit_unavailable": "feedback_submit_conversation_unavailable",
+    "stale_context": "feedback_stale_context",
+    "invalid_context": "feedback_context_unavailable",
+    "stale_document": "feedback_save_stale_document",
+    "input_busy": "feedback_submit_input_busy",
+}
+
+
+@pytest.fixture(scope="session")
+def gateway_v1_feedback_cases(gateway_v1_cases):
+    """Immutable {role: golden case} current human-test feedback examples.
+
+    Status roles are ``current`` (document and saved answer), ``absent_answer``
+    (document present, nothing saved yet), ``unavailable`` (explicitly no current
+    gate) and ``legacy`` (field absent entirely). Operation roles cover a read
+    with and without a document, first save, a correction, an accepted submit, a
+    submit without a usable conversation, a stale context, an unavailable
+    context, a stale document and a busy conversation. Consumers must never
+    invent a gate context or treat a historical NOTIFY visit as current.
+    """
+    missing = [case_id for case_id in GATEWAY_FEEDBACK_CASES.values()
+               if case_id not in gateway_v1_cases]
+    if missing:  # pragma: no cover - fixture corruption
+        raise AssertionError(f"Missing gateway feedback cases: {missing}")
+    return {role: gateway_v1_cases[case_id]
+            for role, case_id in GATEWAY_FEEDBACK_CASES.items()}
+
+
 @dataclass(frozen=True)
 class FakeCliHandle:
     """A protocol-exact fake gateway child invocation and its durable files."""
