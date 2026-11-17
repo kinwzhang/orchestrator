@@ -3107,6 +3107,16 @@ def _feedback_answer_identity(answer: GatewayAnswer, document: Ref | None) -> No
         raise ValueError("feedback answer must reference the canonical feedback document")
 
 
+def _latest_answer_version_integer(value):
+    """Accept only a real integer or null; JSON producers always send an integer."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(  # noqa: TRY004 - pydantic surfaces ValueError as ValidationError
+            "latest_answer_version must be a positive integer or null")
+    return value
+
+
 class GatewayFeedbackObservation(StrictModel):
     """Optional status projection of the current authoritative human-test gate.
 
@@ -3119,6 +3129,17 @@ class GatewayFeedbackObservation(StrictModel):
     context: FeedbackContext
     document: Ref | None = None
     answer: GatewayAnswer | None = None
+    # Optional additive recovery observation. It is the latest durable feedback
+    # version for this exact context, independent of whether ``answer`` matches
+    # the currently observed external bytes. ``None`` means either no durable
+    # history or a legacy record that predates this field; consumers must not
+    # treat the latter as version zero or as permission to erase history.
+    latest_answer_version: int | None = Field(default=None, ge=1)
+
+    @field_validator("latest_answer_version", mode="before")
+    @classmethod
+    def integer_version(cls, value):
+        return _latest_answer_version_integer(value)
 
     @model_validator(mode="after")
     def answer_belongs_to_document(self):
@@ -3126,6 +3147,11 @@ class GatewayFeedbackObservation(StrictModel):
             if self.document is None:
                 raise ValueError("a feedback answer requires a canonical document")
             _feedback_answer_identity(self.answer, self.document)
+            if self.latest_answer_version is not None \
+                    and self.answer.answer_version != self.latest_answer_version:
+                raise ValueError(
+                    "a matching feedback answer version must equal "
+                    "latest_answer_version")
         return self
 
 
@@ -3180,6 +3206,17 @@ class GatewayFeedbackGet(StrictModel):
     document: Ref | None = None
     text: str
     answer: GatewayAnswer | None = None
+    # Optional additive recovery observation. It is the latest durable feedback
+    # version for this exact context even when the current external bytes no
+    # longer match ``answer`` (in that case ``answer`` stays null). Reading never
+    # creates a version. ``None`` means no durable history or a legacy record
+    # whose version metadata is unknown, never version zero.
+    latest_answer_version: int | None = Field(default=None, ge=1)
+
+    @field_validator("latest_answer_version", mode="before")
+    @classmethod
+    def integer_version(cls, value):
+        return _latest_answer_version_integer(value)
 
     @model_validator(mode="after")
     def absent_document_is_empty(self):
@@ -3190,6 +3227,11 @@ class GatewayFeedbackGet(StrictModel):
                 raise ValueError("an absent feedback document has no saved answer")
         elif self.answer is not None:
             _feedback_answer_identity(self.answer, self.document)
+        if self.answer is not None and self.latest_answer_version is not None \
+                and self.answer.answer_version != self.latest_answer_version:
+            raise ValueError(
+                "a matching feedback answer version must equal "
+                "latest_answer_version")
         return self
 
 

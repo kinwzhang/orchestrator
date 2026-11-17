@@ -36,6 +36,10 @@ def ref(name: str = "doc.md") -> dict:
     return {"path": f"/tmp/orch-gateway/{name}", "sha256": SHA}
 
 
+def ref_with_hash(name: str, sha256: str) -> dict:
+    return {"path": f"/tmp/orch-gateway/{name}", "sha256": sha256}
+
+
 def run() -> dict:
     return {
         "id": RUN_ID, "slug": "demo", "project_root": "/tmp/project",
@@ -255,19 +259,42 @@ def feedback_answer(version: int = 1, *, state: str = "saved",
 
 
 def feedback_status(*, document: dict | None = None,
-                    answer: dict | None = None) -> dict:
-    """Status carrying the current human-test feedback projection."""
+                    answer: dict | None = None,
+                    latest_answer_version: int | None = 1,
+                    include_latest: bool = True) -> dict:
+    """Status carrying the current human-test feedback projection.
+
+    ``include_latest=False`` produces a legacy projection written before the
+    optional ``latest_answer_version`` field existed; consumers must treat the
+    missing version as unknown rather than as version zero.
+    """
     value = status()
-    value["testing_feedback"] = {
+    projection = {
         "context": feedback_context(),
         "document": document,
         "answer": answer,
     }
+    if include_latest:
+        projection["latest_answer_version"] = latest_answer_version
+    value["testing_feedback"] = projection
     return value
 
 
 def feedback_status_absent_answer() -> dict:
-    return feedback_status(document=ref("testing-feedback.md"), answer=None)
+    return feedback_status(document=ref("testing-feedback.md"), answer=None,
+                           latest_answer_version=None)
+
+
+def feedback_status_external_change() -> dict:
+    """The external file bytes changed while a durable version still exists."""
+    return feedback_status(document=ref_with_hash("testing-feedback.md", "d" * 64),
+                           answer=None, latest_answer_version=1)
+
+
+def feedback_status_legacy() -> dict:
+    """Legacy observation with a saved answer but no version metadata field."""
+    return feedback_status(document=ref("testing-feedback.md"),
+                           answer=feedback_answer(), include_latest=False)
 
 
 def feedback_status_unavailable() -> dict:
@@ -410,21 +437,53 @@ add("answers_notify_success", case(
     {"answer": answer(), "conversation": None}, revision=REVISION))
 add("status_get_feedback_current", case(
     "status_get_feedback_current", "status.get", {},
-    feedback_status(document=ref("testing-feedback.md"), answer=feedback_answer())))
+    feedback_status(document=ref("testing-feedback.md"), answer=feedback_answer(),
+                    latest_answer_version=1)))
 add("status_get_feedback_absent_answer", case(
     "status_get_feedback_absent_answer", "status.get", {},
     feedback_status_absent_answer()))
 add("status_get_feedback_unavailable", case(
     "status_get_feedback_unavailable", "status.get", {},
     feedback_status_unavailable()))
+add("status_get_feedback_external_change", case(
+    "status_get_feedback_external_change", "status.get", {},
+    feedback_status_external_change()))
+add("status_get_feedback_legacy", case(
+    "status_get_feedback_legacy", "status.get", {},
+    feedback_status_legacy()))
 add("feedback_get_success", case(
     "feedback_get", "feedback.get", {"context": feedback_context()},
     {"context": feedback_context(), "document": ref("testing-feedback.md"),
      "text": "# Testing feedback\n\nfirst line\n\nsecond line\n",
-     "answer": feedback_answer()}))
+     "answer": feedback_answer(), "latest_answer_version": 1}))
 add("feedback_get_empty", case(
     "feedback_get_empty", "feedback.get", {"context": feedback_context()},
-    {"context": feedback_context(), "document": None, "text": "", "answer": None}))
+    {"context": feedback_context(), "document": None, "text": "", "answer": None,
+     "latest_answer_version": None}))
+add("feedback_get_external_change", case(
+    "feedback_get_external_change", "feedback.get", {"context": feedback_context()},
+    {"context": feedback_context(),
+     "document": ref_with_hash("testing-feedback.md", "d" * 64),
+     "text": "# Testing feedback\n\nexternally edited line one\n\n"
+             "externally edited line two\n",
+     "answer": None, "latest_answer_version": 1}))
+add("feedback_get_missing_file", case(
+    "feedback_get_missing_file", "feedback.get", {"context": feedback_context()},
+    {"context": feedback_context(), "document": None, "text": "", "answer": None,
+     "latest_answer_version": 1}))
+add("feedback_get_no_history", case(
+    "feedback_get_no_history", "feedback.get", {"context": feedback_context()},
+    {"context": feedback_context(), "document": ref("testing-feedback.md"),
+     "text": "# Testing feedback\n\nno saved version yet\n",
+     "answer": None, "latest_answer_version": None}))
+legacy_get = {
+    "context": feedback_context(), "document": ref("testing-feedback.md"),
+    "text": "# Testing feedback\n\nfirst line\n\nsecond line\n",
+    "answer": feedback_answer(),
+}
+add("feedback_get_legacy", case(
+    "feedback_get_legacy", "feedback.get", {"context": feedback_context()},
+    legacy_get))
 add("feedback_save_first_version", case(
     "feedback_save_first", "feedback.save",
     {"context": feedback_context(), "text": "first line\n\nsecond line\n",
@@ -436,6 +495,14 @@ add("feedback_save_correction", case(
      "expected_document_sha256": SHA, "prior_answer_version": 1},
     {"context": feedback_context(),
      "answer": feedback_answer(2, raw_response="corrected wording\n")},
+    revision=REVISION))
+add("feedback_save_after_external_change", case(
+    "feedback_save_after_external_change", "feedback.save",
+    {"context": feedback_context(),
+     "text": "kept local draft after external edit\n",
+     "expected_document_sha256": "d" * 64, "prior_answer_version": 1},
+    {"context": feedback_context(),
+     "answer": feedback_answer(2, raw_response="kept local draft after external edit\n")},
     revision=REVISION))
 add("feedback_submit_success", case(
     "feedback_submit", "feedback.submit",

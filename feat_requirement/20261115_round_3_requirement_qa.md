@@ -938,3 +938,22 @@ preserved verbatim in the designated testing-feedback product record. No new
 question was asked and no operator answer is invented here. Q034, Q035 and Q036
 remain the latest effective answers; this section records provenance only and
 grants no approval, repair dispatch or acceptance.
+
+## R7 synchronization steering — 20261117, no new answered question
+
+Session: planner session 7. This is an unsolicited operator correction recorded
+during the round-seven continuation; no question identity or answer identity is
+invented here.
+
+### Raw operator response (verbatim)
+
+> Save/Reload initially worked. After an external feedback-file edit, Save/Send returned stale_revision: feedback version is not the latest saved version. Reload did not clear the blockage. Investigate synchronization between file hash, context-local answer version, UI state and submission identity. Preserve the draft and history; add real gateway/browser regression coverage. Include the outstanding timeline-routing feedback. Do not dispatch implementation before renewed approval.
+
+### Planner interpretation
+
+Initial Save/Reload success is superseded for the external-edit recovery case; Send
+remains unconfirmed. Renewed execution approval is mandatory. The cycle-six
+human-test feedback is preserved verbatim in the designated testing-feedback
+product record, including the external screenshot reference. Q034, Q035 and Q036
+remain the latest effective answers; this section records provenance only and
+grants no approval, repair dispatch or acceptance.
