@@ -170,6 +170,60 @@ def gateway_v1_watch_cases(gateway_v1_cases):
 
 
 
+GATEWAY_NODE_OUTPUT_CASES = {
+    "success": "node_output_read_success",
+    "historical_attempt": "node_output_read_historical_attempt",
+    "stale_document": "node_output_read_stale_document",
+    "unrecorded_reference": "node_output_read_unrecorded_reference",
+    "missing_file": "node_output_read_missing_file",
+}
+
+
+@pytest.fixture(scope="session")
+def gateway_v1_node_output_cases(gateway_v1_cases):
+    """Immutable {role: node.output.read golden case} recorded-output reads.
+
+    Roles are ``success`` (one coherent document and hash),
+    ``historical_attempt`` (an earlier attempt's own document, not the latest),
+    ``stale_document`` (hash no longer matches), ``unrecorded_reference`` (not an
+    authorized output of the node) and ``missing_file`` (recorded output removed).
+    All reads are run-bound and carry a null authority revision.
+    """
+    missing = [case_id for case_id in GATEWAY_NODE_OUTPUT_CASES.values()
+               if case_id not in gateway_v1_cases]
+    if missing:  # pragma: no cover - fixture corruption
+        raise AssertionError(f"Missing gateway node output cases: {missing}")
+    return {role: gateway_v1_cases[case_id]
+            for role, case_id in GATEWAY_NODE_OUTPUT_CASES.items()}
+
+
+GATEWAY_PLAN_CASES = {
+    "approved": "status_get_plan_approved",
+    "unapproved_draft": "status_get_plan_unapproved_draft",
+    "approval_unavailable": "status_get_plan_approval_unavailable",
+    "missing": "status_get_plan_missing",
+    "legacy": "status_get_legacy",
+}
+
+
+@pytest.fixture(scope="session")
+def gateway_v1_plan_cases(gateway_v1_cases):
+    """Immutable {role: status.get golden case} canonical plan observations.
+
+    Roles are ``approved`` (observed hash equals the recorded approval hash),
+    ``unapproved_draft`` (recorded approval exists for different content),
+    ``approval_unavailable`` (no usable approval identity), ``missing``
+    (metadata explicitly unavailable) and ``legacy`` (field absent entirely).
+    Consumers must never substitute the current hash for approval.
+    """
+    missing = [case_id for case_id in GATEWAY_PLAN_CASES.values()
+               if case_id not in gateway_v1_cases]
+    if missing:  # pragma: no cover - fixture corruption
+        raise AssertionError(f"Missing gateway plan cases: {missing}")
+    return {role: gateway_v1_cases[case_id]
+            for role, case_id in GATEWAY_PLAN_CASES.items()}
+
+
 @dataclass(frozen=True)
 class FakeCliHandle:
     """A protocol-exact fake gateway child invocation and its durable files."""

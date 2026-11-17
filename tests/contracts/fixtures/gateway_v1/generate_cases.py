@@ -187,6 +187,37 @@ def watch_over_five_line_status() -> dict:
         + "\nplanner  idle    —\n")
 
 
+def plan_status(approved_sha256: str | None) -> dict:
+    """Status carrying the canonical plan reference with its approval identity."""
+    value = status()
+    value["plan_document"] = {"document": ref("plan.md"),
+                              "approved_sha256": approved_sha256}
+    return value
+
+
+def plan_missing_status() -> dict:
+    """Status whose canonical plan metadata is honestly unavailable."""
+    value = status()
+    value["plan_document"] = None
+    return value
+
+
+def handover_ref() -> dict:
+    return ref("w01-10.md")
+
+
+def historical_handover_ref() -> dict:
+    return ref("round-1/handover/w01-3.md")
+
+
+def handover_text() -> str:
+    return "# Handover\n\nFinished worker output for this exact historical attempt.\n"
+
+
+def historical_handover_text() -> str:
+    return "# Handover\n\nEarlier attempt output, not the latest attempt document.\n"
+
+
 def receipt(name: str = "receipt") -> dict:
     return {"id": uid(name), "state": "complete", "original_response": {"ok": True}}
 
@@ -291,6 +322,14 @@ add("status_get_watch_five_lines", case(
     "status_get_watch_five_lines", "status.get", {}, watch_five_line_status()))
 add("status_get_watch_over_five_lines", case(
     "status_get_watch_over_five_lines", "status.get", {}, watch_over_five_line_status()))
+add("status_get_plan_approved", case(
+    "status_get_plan_approved", "status.get", {}, plan_status(SHA)))
+add("status_get_plan_unapproved_draft", case(
+    "status_get_plan_unapproved_draft", "status.get", {}, plan_status("d" * 64)))
+add("status_get_plan_approval_unavailable", case(
+    "status_get_plan_approval_unavailable", "status.get", {}, plan_status(None)))
+add("status_get_plan_missing", case(
+    "status_get_plan_missing", "status.get", {}, plan_missing_status()))
 add("workflow_action_success", case(
     "workflow_action", "workflow.action", {"action": "next", "notes_document": None},
     {"status": status(), "receipt": receipt()}, revision=REVISION))
@@ -364,6 +403,53 @@ add("files_save_success", case(
      "expected_document_sha256": SHA},
     {"document": ref("qa.md"), "planning_ready": False,
      "approval_required": True, "answer_updates": [answer()]}, revision=REVISION))
+add("files_read_plan_success", case(
+    "files_read_plan", "files.read",
+    {"kind": "plan", "path": "/tmp/project/.plans/demo/plan.md"},
+    {"document": ref("plan.md"), "text": "# Plan\n", "editable": True}))
+add("node_output_read_success", case(
+    "node_output_read", "node.output.read",
+    {"node_id": "node-1", "document": handover_ref()},
+    {"document": handover_ref(), "text": handover_text(), "editable": False}))
+add("node_output_read_historical_attempt", case(
+    "node_output_read_historical", "node.output.read",
+    {"node_id": "attempt-code-a1", "document": historical_handover_ref()},
+    {"document": historical_handover_ref(), "text": historical_handover_text(),
+     "editable": False}))
+node_output_stale_request = make_request(
+    "node_output_read_stale", "node.output.read",
+    {"node_id": "node-1", "document": handover_ref()})
+add("node_output_read_stale_document", {
+    "request": node_output_stale_request,
+    "response": make_response(
+        "node.output.read", node_output_stale_request, None,
+        error=error("conflict", "stale_document",
+                    "recorded node output no longer matches its expected hash",
+                    retryable=True)),
+    "exit_status": 3,
+})
+node_output_unrecorded_request = make_request(
+    "node_output_read_unrecorded", "node.output.read",
+    {"node_id": "node-1", "document": handover_ref()})
+add("node_output_read_unrecorded_reference", {
+    "request": node_output_unrecorded_request,
+    "response": make_response(
+        "node.output.read", node_output_unrecorded_request, None,
+        error=error("validation", "invalid_request",
+                    "requested document is not a recorded output of this node")),
+    "exit_status": 2,
+})
+node_output_missing_request = make_request(
+    "node_output_read_missing", "node.output.read",
+    {"node_id": "node-1", "document": handover_ref()})
+add("node_output_read_missing_file", {
+    "request": node_output_missing_request,
+    "response": make_response(
+        "node.output.read", node_output_missing_request, None,
+        error=error("validation", "invalid_request",
+                    "recorded node output file is missing")),
+    "exit_status": 2,
+})
 add("audit_get_success", case(
     "audit_get", "audit.get", {},
     {"audit_id": "audit-1", "result": "clean", "report": ref("audit.md"),

@@ -35,6 +35,7 @@
         "files.pick",
         "files.read",
         "files.save",
+        "node.output.read",
         "audit.get",
         "audit.decide",
         "integration.verify",
