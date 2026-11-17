@@ -114,16 +114,21 @@
       const a1 = rectOf("attempt-review-a1");
       const a2 = rectOf("attempt-review-a2");
       const join = rectOf("stage-review-1");
+      const spine = testState().spineIds || [];
       check("root sits above its successors", plan.bottom <= a1.top && plan.bottom <= a2.top);
       check("fork branches sit side by side on one row",
         Math.abs(a1.top - a2.top) < 3 && a1.right <= a2.left + 1);
       check("fork branch centers differ", Math.abs(
         (a1.left + a1.width / 2) - (a2.left + a2.width / 2)) > 40);
+      check("longest evidenced path is the left-aligned spine",
+        spine.includes("stage-plan") && spine.includes("attempt-review-a1")
+        && spine.includes("stage-review-1") && spine.includes("stage-prepare-1"));
+      check("dead-end branch stays right of the main spine", a2.left > a1.right + 4);
       check("join sits below both branches", join.top >= Math.max(a1.bottom, a2.bottom));
       const joinCenter = join.left + join.width / 2;
-      check("join is horizontally between its branch centers",
-        joinCenter > Math.min(a1.left + a1.width / 2, a2.left + a2.width / 2) - 2 &&
-        joinCenter < Math.max(a1.left + a1.width / 2, a2.left + a2.width / 2) + 2);
+      const spineCenter = a1.left + a1.width / 2;
+      check("spine join stays aligned with the left lane",
+        Math.abs(joinCenter - spineCenter) < 3);
       check("later stage follows the join",
         rectOf("stage-prepare-1").top >= join.bottom);
       check("no fabricated edge touches the placeholder",
@@ -304,16 +309,15 @@
         const join = rectOf("stage-review-1");
         check("branch with an extra node runs deeper",
           extended.top > a2.bottom - 1);
-        check("extra node stays in its branch lane",
+        check("longest deep branch becomes the left spine",
           Math.abs((extended.left + extended.width / 2)
-            - (a1.left + a1.width / 2)) < 4);
+            - (a1.left + a1.width / 2)) < 4 &&
+          Math.abs((join.left + join.width / 2)
+            - (extended.left + extended.width / 2)) < 4);
         check("unequal branches converge on the shared join",
           join.top >= Math.max(extended.bottom, a2.bottom));
-        check("join stays between the two branch lanes",
-          (join.left + join.width / 2) > Math.min(
-            a2.left + a2.width / 2, extended.left + extended.width / 2) - 1 &&
-          (join.left + join.width / 2) < Math.max(
-            a2.left + a2.width / 2, extended.left + extended.width / 2) + 1);
+        check("the shorter branch remains right of the spine",
+          a2.left > extended.right + 4);
         check("six evidence connectors are drawn", testState().edgeCount === 6);
         check("multi-edge join has one arrowhead",
           doc().querySelectorAll('#timeline-edges .edge-path[data-to="stage-review-1"]').length === 2 &&
@@ -455,11 +459,11 @@
       async watch_five() {
         await ready();
         const cell = doc().querySelector("#watch-table td.output-cell");
-        check("five-line output shows exactly five lines",
-          cell.querySelector(".output-preview").textContent.split("\n").length === 5);
-        check("five-line output has no truncation",
-          !cell.querySelector(".output-marker"));
-        check("five-line output keeps the complete fifth line",
+        check("multi-line output preview stays one compact visual line",
+          cell.querySelector(".output-preview").textContent.split("\n").length === 1);
+        check("multi-line output shows a compact marker",
+          cell.querySelectorAll(".output-marker").length === 1);
+        check("compact preview keeps recognized text through the fifth line",
           cell.textContent.includes("working line 5"));
         check("full console watch remains available",
           doc().getElementById("status-text").textContent.includes("working line 5"));
@@ -472,13 +476,11 @@
       async watch_over() {
         await ready();
         const cell = doc().querySelector("#watch-table td.output-cell");
-        const lines = cell.querySelector(".output-preview").textContent.split("\n");
-        check("long output preview uses at most five lines including the marker",
-          lines.length === 5);
-        check("four data lines plus a truncation marker",
-          cell.querySelectorAll(".output-marker").length === 1 &&
-          lines[4].includes("more lines"));
-        check("complete output is retained before truncation",
+        check("long output preview uses one compact visual line",
+          cell.getBoundingClientRect().height <= 24);
+        check("long output is marked as compacted for display",
+          cell.querySelectorAll(".output-marker").length === 1);
+        check("complete output line count is retained before browser truncation",
           testState().watchTable.outputLines[0] === 8);
         check("table has a second, empty-output row",
           testState().watchTable.outputLines[1] === 0);
@@ -520,7 +522,7 @@
         check("table reflects a later observation",
           testState().watchTable.outputLines[0] > 8 &&
           doc().querySelector("#watch-table td.output-cell .output-marker").textContent
-            .includes("more lines"));
+            .includes("More"));
         check("frozen overlay was not mutated by refresh",
           overlay.textContent === frozen && !overlay.hidden);
         check("refresh never advances the workflow",
@@ -723,6 +725,394 @@
           /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(params.slug));
         check("collision does not alter picked paths",
           params.requirement_path.endsWith("20261026_redis_live_session_chart.md"));
+      },
+
+      async spine_failure() {
+        await ready();
+        const spine = testState().spineIds || [];
+        check("main spine excludes the failed dead-end branch",
+          spine.includes("attempt-review-a1") && !spine.includes("attempt-review-a2")
+          && !spine.includes("attempt-escalation"));
+        check("failed branch is right of the maintained spine",
+          rectOf("attempt-review-a2").left > rectOf("attempt-review-a1").right + 4);
+        check("failed escalation remains attached to its known predecessor",
+          rectOf("attempt-escalation").left > rectOf("attempt-review-a1").right + 4 &&
+          doc().querySelector(
+            '#timeline-edges .edge-path[data-from="attempt-review-a2"][data-to="attempt-escalation"]'));
+        check("connector from root to failed branch is drawn",
+          doc().querySelector(
+            '#timeline-edges .edge-path[data-from="stage-plan"][data-to="attempt-review-a2"]'));
+        check("failed branch is labelled off the main path",
+          nodeCard("attempt-review-a2").textContent.includes("Off main path"));
+        check("failed state keeps a text label",
+          nodeCard("attempt-review-a2").textContent.includes("failed"));
+        check("no fabricated successor is attached to the frontier",
+          !nodeCard("stage-prepare-1").textContent.includes("Forks to"));
+      },
+
+      async scroll_selection() {
+        await ready();
+        await setViewport(820, 560);
+        const scroll = doc().getElementById("timeline-scroll");
+        await sleep(120);
+        check("deep graph scrolls vertically", scroll.scrollHeight > scroll.clientHeight + 10);
+        check("parallel branches force horizontal scrolling",
+          scroll.scrollWidth > scroll.clientWidth + 10);
+        scroll.scrollTop = Math.min(260, scroll.scrollHeight - scroll.clientHeight);
+        scroll.scrollLeft = Math.min(80, scroll.scrollWidth - scroll.clientWidth);
+        const target = (testState().spineIds || [])[3];
+        selectNode(target);
+        const top = scroll.scrollTop;
+        const left = scroll.scrollLeft;
+        await testState().refreshStatus();
+        await sleep(60);
+        check("refresh preserves the timeline vertical viewport",
+          Math.abs(scroll.scrollTop - top) < 2);
+        check("refresh preserves the timeline horizontal viewport",
+          Math.abs(scroll.scrollLeft - left) < 2);
+        check("refresh preserves the selected historical node",
+          testState().selectedNodeId === target);
+        scroll.scrollTop = Math.min(200, scroll.scrollHeight - scroll.clientHeight);
+        selectNode((testState().spineIds || [])[2]);
+        check("selecting another node does not jump to the top",
+          scroll.scrollTop > 0);
+        click("return-current");
+        check("explicit return selects the current node",
+          testState().selectedNodeId === testState().status.current_node_id);
+      },
+
+      async node_output_viewer() {
+        await ready();
+        selectNode("attempt-review-a1");
+        const a1Button = doc().getElementById("node-output").querySelector(".output-open");
+        check("recorded output exposes a visible open action", Boolean(a1Button));
+        const scroll = doc().getElementById("timeline-scroll");
+        scroll.scrollTop = 40;
+        const before = scroll.scrollTop;
+        a1Button.click();
+        await waitFor(() => (counts()["node.output.read"] || 0) === 1);
+        const first = lastRequest("node.output.read");
+        check("output read is bound to the selected run", first.run_id === "run-1");
+        check("output read names the selected node",
+          first.params.node_id === "attempt-review-a1");
+        check("output read sends the recorded reference exactly",
+          first.params.document.path ===
+          "/tmp/orch-runs/run-1/round-1/handover/w03-attempt-a1.md");
+        await waitFor(() => doc().getElementById("node-output-content").textContent
+          .includes("w03-attempt-a1.md"));
+        check("viewer renders the historical attempt's own document",
+          doc().getElementById("node-output-content").textContent
+            .includes("w03-attempt-a1.md") &&
+          !doc().getElementById("node-output-content").textContent
+            .includes("w03-attempt-a2.md"));
+        check("viewer states the read is read-only",
+          doc().getElementById("node-output-meta").textContent.includes("read-only"));
+        check("opening output preserved the timeline viewport",
+          Math.abs(scroll.scrollTop - before) < 2);
+        selectNode("attempt-review-a2");
+        check("viewer closes when another node is selected",
+          doc().getElementById("node-output-viewer").hidden);
+        const a2Button = doc().getElementById("node-output").querySelector(".output-open");
+        a2Button.click();
+        await waitFor(() => (counts()["node.output.read"] || 0) === 2);
+        const second = lastRequest("node.output.read");
+        check("historical selection reads its own earlier attempt document",
+          second.params.document.path ===
+          "/tmp/orch-runs/run-1/round-1/handover/w03-attempt-a2.md" &&
+          second.params.node_id === "attempt-review-a2");
+        await waitFor(() => doc().getElementById("node-output-content").textContent
+          .includes("w03-attempt-a2.md"));
+        check("viewer shows the newly selected attempt's content",
+          doc().getElementById("node-output-content").textContent
+            .includes("w03-attempt-a2.md") &&
+          !doc().getElementById("node-output-content").textContent
+            .includes("w03-attempt-a1.md"));
+        selectNode("stage-plan");
+        check("a node without recorded output shows an explicit unavailable state",
+          doc().getElementById("node-output").textContent.includes("No recorded Markdown output"));
+      },
+
+      async node_output_error() {
+        await ready();
+        selectNode("attempt-review-a1");
+        doc().getElementById("node-output").querySelector(".output-open").click();
+        await waitFor(() => (counts()["node.output.read"] || 0) === 1);
+        await waitFor(() => !doc().getElementById("node-output-message").hidden);
+        const message = doc().getElementById("node-output-message").textContent;
+        check("missing, stale or unrecorded output is reported inline",
+          message.length > 0 && (
+            message.includes("missing") || message.includes("stale_document")
+            || message.includes("invalid_request")));
+        check("output error does not open a workflow-changing popup",
+          doc().getElementById("popup").hidden);
+        check("output error does not clear the timeline selection",
+          testState().selectedNodeId === "attempt-review-a1");
+      },
+
+      async plan_panel() {
+        await ready();
+        const heading = rect(doc().getElementById("development-heading"));
+        const button = rect(doc().getElementById("plan-action"));
+        const status = rect(doc().getElementById("development-status"));
+        check("approved-plan action sits on the development header line",
+          Math.abs(button.top - status.top) < 24 &&
+          button.right >= heading.right - 5);
+        await setViewport(520, 900);
+        await sleep(80);
+        const narrowHeading = rect(doc().getElementById("development-heading"));
+        const narrowButton = rect(doc().getElementById("plan-action"));
+        check("approved-plan action wraps accessibly on a narrow screen",
+          narrowButton.width > 0 && narrowButton.height > 0
+          && narrowButton.left >= narrowHeading.left - 1
+          && narrowButton.right <= win().innerWidth + 1);
+        await setViewport(1280, 900);
+        await sleep(80);
+        const planDocument = testState().status.plan_document;
+        const before = counts()["files.read"] || 0;
+        click("plan-action");
+        await sleep(120);
+        if (!planDocument) {
+          check("missing plan metadata makes no fallback read",
+            (counts()["files.read"] || 0) === before);
+          check("missing plan metadata is explained in place",
+            doc().getElementById("plan-message").textContent
+              .includes("No canonical plan reference"));
+          return;
+        }
+        await waitFor(() => (counts()["files.read"] || 0) === before + 1);
+        await waitFor(() => !doc().getElementById("plan-viewer").hidden);
+        const request = lastRequest("files.read");
+        check("plan read uses the status canonical path",
+          request.params.path === planDocument.document.path);
+        check("plan read never guesses the project-root plan",
+          request.params.path !==
+          `${testState().state.run.project_root}/plan.md`);
+        check("plan read is run-bound and read-only",
+          request.run_id === "run-1" && request.expected_revision === null);
+        check("plan viewer shows the canonical document",
+          !doc().getElementById("plan-viewer").hidden &&
+          doc().getElementById("plan-content").innerHTML.length > 0);
+        const label = doc().getElementById("plan-revision").textContent;
+        if (!planDocument.approved_sha256) {
+          check("unavailable approval identity is not labelled approved",
+            label.includes("Approval identity unavailable"));
+        } else if (planDocument.approved_sha256 === planDocument.document.sha256) {
+          check("matching hash is labelled the approved revision",
+            label.includes("Approved revision"));
+        } else {
+          check("different current content is labelled an unapproved draft",
+            label.includes("Current unapproved draft"));
+        }
+        check("plan viewer exposes the observed and approved hashes",
+          doc().getElementById("plan-path").textContent.includes("sha256") &&
+          doc().getElementById("plan-approval-hash").textContent.length > 0);
+        click("plan-close");
+        check("plan panel can be closed", doc().getElementById("plan-panel").hidden);
+      },
+
+      async plan_save() {
+        await ready();
+        click("plan-action");
+        await waitFor(() => !doc().getElementById("plan-viewer").hidden);
+        const observed = testState().state.plan.observed;
+        click("plan-edit");
+        setValue("plan-editor", "# Revised plan\n\nNew draft body.\n");
+        click("plan-save");
+        await waitFor(() => (counts()["files.save"] || 0) === 1);
+        const request = lastRequest("files.save");
+        check("plan save uses the observed document hash, never a zero hash",
+          request.params.expected_document_sha256 === observed.sha256 &&
+          request.params.expected_document_sha256 !== "0".repeat(64));
+        check("plan save keeps the canonical observed path",
+          request.params.path === observed.path);
+        await waitFor(() => doc().getElementById("plan-revision").textContent
+          .includes("Current unapproved draft")
+          || doc().getElementById("plan-revision").textContent
+            .includes("Approval identity unavailable"));
+        check("saving changed content never claims approval",
+          !doc().getElementById("plan-revision").textContent.includes("Approved revision"));
+        check("plan save does not approve execution", doc().getElementById("popup").hidden);
+      },
+
+      async plan_save_stale() {
+        await ready();
+        click("plan-action");
+        await waitFor(() => !doc().getElementById("plan-viewer").hidden);
+        const observed = testState().state.plan.observed;
+        click("plan-edit");
+        setValue("plan-editor", "# Stale edit\n");
+        click("plan-save");
+        await waitFor(() => (counts()["files.save"] || 0) === 1);
+        await waitFor(() => !doc().getElementById("plan-message").hidden);
+        check("stale save reports a typed conflict",
+          doc().getElementById("plan-message").textContent.includes("stale_document"));
+        check("stale save keeps the previously observed revision",
+          testState().state.plan.observed.sha256 === observed.sha256);
+        check("stale save never claims a new approved revision",
+          doc().getElementById("plan-revision").textContent
+            .includes("Approved revision") ||
+          doc().getElementById("plan-revision").textContent
+            .includes("Current unapproved draft"));
+      },
+
+      async status_compact() {
+        await ready();
+        for (const [width, height] of [[1440, 900], [1920, 1080]]) {
+          await setViewport(width, height);
+          const panel = doc().getElementById("status-panel");
+          if (panel.classList.contains("collapsed")) click("status-toggle");
+          await sleep(120);
+          const panelRect = rect(panel);
+          const body = doc().getElementById("status-body");
+          const rows = [...doc().querySelectorAll("#watch-table tbody tr")];
+          check(`status panel stays within a quarter viewport at ${width}x${height}`,
+            panelRect.height <= win().innerHeight * 0.25 + 3);
+          check(`complete roster is present at ${width}x${height}`, rows.length === 8);
+          let visible = true;
+          for (const row of rows) {
+            const rowRect = rect(row);
+            if (rowRect.top < rect(body).top - 1 || rowRect.bottom > rect(body).bottom + 1) {
+              visible = false;
+            }
+          }
+          check(`all agent rows are visible without scrolling at ${width}x${height}`,
+            visible && body.scrollHeight <= body.clientHeight + 2);
+          check(`long provider and model labels stay on one compact line at ${width}x${height}`,
+            rows.every((row) => rect(row).height <= 20)
+            && [...doc().querySelectorAll("#watch-table td.compact-cell")]
+              .every((cell) => cell.title.length > 0));
+          const compactCell = doc().querySelector("#watch-table td.output-cell");
+          check(`output preview is capped to one visual line at ${width}x${height}`,
+            rect(compactCell).height <= 20);
+          openOverlayOn(compactCell);
+          check(`overlay retains the full unbroken observation at ${width}x${height}`,
+            doc().getElementById("output-overlay-text").textContent.includes("unbroken-roster")
+            || doc().getElementById("output-overlay-text").textContent.length > 400);
+          check("overlay text remains selectable",
+            getComputedStyle(doc().getElementById("output-overlay-text")).userSelect === "text");
+          win().__orchTest.closeOutputOverlay();
+        }
+      },
+
+      async status_small() {
+        await ready();
+        await setViewport(1024, 600);
+        click("status-toggle");
+        await sleep(120);
+        const panel = doc().getElementById("status-panel");
+        const body = doc().getElementById("status-body");
+        const toggle = doc().getElementById("status-toggle");
+        check("short viewport grows the panel beyond the quarter cap",
+          rect(panel).height > win().innerHeight * 0.25);
+        check("grown panel remains bounded by the viewport",
+          rect(panel).height <= win().innerHeight - 16);
+        check("collapse control stays reachable at a short viewport",
+          rect(toggle).top >= 0 && rect(toggle).bottom <= win().innerHeight);
+        check("larger roster remains scrollable rather than silently clipped",
+          body.scrollHeight > body.clientHeight + 2);
+        check("all larger-roster rows exist in the table",
+          doc().querySelectorAll("#watch-table tbody tr").length === 40);
+        body.scrollTop = body.scrollHeight;
+        await sleep(60);
+        const rows = [...doc().querySelectorAll("#watch-table tbody tr")];
+        const last = rows[rows.length - 1];
+        check("the last agent row is reachable by scrolling",
+          rect(last).bottom <= rect(body).bottom + 2 &&
+          rect(last).top >= rect(body).top - 2);
+        check("timeline remains independently scrollable", [
+          "auto", "scroll"].includes(
+          getComputedStyle(doc().getElementById("timeline-scroll")).overflowY));
+        click("status-toggle");
+        check("grown panel can still be collapsed",
+          panel.classList.contains("collapsed") && rect(toggle).top >= 0);
+      },
+
+      async plan_two_developments() {
+        await ready();
+        const firstButton = doc().querySelector('[data-run-id="run-1"]');
+        const secondButton = doc().querySelector('[data-run-id="run-extra-1"]');
+        check("two developments are openable", Boolean(firstButton && secondButton));
+        secondButton.click();
+        await waitFor(() => testState().state.run
+          && testState().state.run.id === "run-extra-1");
+        await waitFor(() => testState().status
+          && testState().status.run.id === "run-extra-1");
+        await waitFor(() => doc().querySelectorAll("#timeline li.timeline-node").length > 0);
+        click("plan-action");
+        await waitFor(() => (counts()["files.read"] || 0) >= 1);
+        const second = lastRequest("files.read");
+        check("second development reads its own canonical plan",
+          second.params.path === "/tmp/orch-runs/run-extra-1/.plans/demo/plan.md");
+        await waitFor(() => !doc().getElementById("plan-viewer").hidden);
+        check("second development does not show the first plan",
+          doc().getElementById("plan-path").textContent
+            .includes("run-extra-1/.plans/demo/plan.md"));
+        firstButton.click();
+        await waitFor(() => testState().state.run
+          && testState().state.run.id === "run-1");
+        click("plan-action");
+        await waitFor(() => (counts()["files.read"] || 0) >= 2);
+        const first = lastRequest("files.read");
+        check("first development reads only its own canonical plan",
+          first.params.path === "/tmp/orch-runs/run-1/.plans/demo/plan.md");
+      },
+
+      async graph_tie_frontier() {
+        await ready();
+        check("equal-path fixture renders all evidenced nodes",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 6);
+        const state = testState();
+        check("equal-length paths break the tie by stable id order",
+          state.spineIds.includes("attempt-alpha-a1")
+          && !state.spineIds.includes("attempt-beta-b1"));
+        check("chosen equal-length alternative becomes the left spine",
+          rectOf("attempt-alpha-a1").left < rectOf("attempt-beta-b1").left);
+        check("unchosen equal alternative stays right of the spine",
+          rectOf("attempt-beta-b1").left > rectOf("attempt-alpha-a1").right + 4
+          && nodeEl("attempt-beta-b1").classList.contains("node-off-path"));
+        check("concurrent foreground picks the latest evidenced frontier",
+          state.primaryEndpointId === "stage-active-b");
+        check("other concurrent branch stays visible and labelled active",
+          nodeCard("stage-active-a").textContent.includes("Active parallel branch")
+          && !nodeCard("stage-active-a").textContent.includes("Forks to"));
+        check("concurrent branch stays right of the primary frontier",
+          rectOf("stage-active-a").left > rectOf("stage-active-b").right + 4);
+        assertNoNodeOverlap();
+        const lanes = JSON.stringify(state.laneById);
+        const spine = JSON.stringify(state.spineIds);
+        const endpoint = state.primaryEndpointId;
+        await testState().refreshStatus();
+        await sleep(80);
+        check("refresh keeps equal-path lane assignment deterministic",
+          JSON.stringify(state.laneById) === lanes
+          && JSON.stringify(state.spineIds) === spine
+          && state.primaryEndpointId === endpoint);
+        await setViewport(640, 900);
+        await sleep(80);
+        check("resize keeps equal-path lane assignment deterministic",
+          JSON.stringify(state.laneById) === lanes
+          && state.primaryEndpointId === endpoint);
+        await setViewport(1280, 900);
+        await sleep(80);
+        check("wide resize preserves the same spine and endpoint",
+          JSON.stringify(state.spineIds) === spine
+          && state.primaryEndpointId === endpoint);
+      },
+
+      async delayed_output_switch() {
+        await ready();
+        const secondButton = doc().querySelector('[data-run-id="run-extra-1"]');
+        check("delayed-response fixture has two developments", Boolean(secondButton));
+        selectNode("attempt-review-a1");
+        doc().getElementById("node-output").querySelector(".output-open").click();
+        secondButton.click();
+        await waitFor(() => testState().state.run
+          && testState().state.run.id === "run-extra-1");
+        await sleep(900);
+        check("late output reply for the previous development is discarded",
+          doc().getElementById("node-output-viewer").hidden ||
+          !doc().getElementById("node-output-content").textContent
+            .includes("run-1/round-1/handover/w03-attempt-a1.md"));
       },
     };
 

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -31,6 +33,7 @@ CASE_BY_OPERATION = {
     "files.pick": "files_pick_success",
     "files.read": "files_read_success",
     "files.save": "files_save_success",
+    "node.output.read": "node_output_read_success",
     "audit.get": "audit_get_success",
     "audit.decide": "audit_decide_success",
     "integration.verify": "integration_verify_success",
@@ -61,8 +64,12 @@ def _write_settings(data_dir: Path, value: dict) -> None:
         json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def _status_response(cases: dict, operation: str, data_dir: Path) -> dict:
+def _status_response(cases: dict, operation: str, data_dir: Path, request: dict) -> dict:
     role = os.environ.get("ORCH_FAKE_STATUS_CASE") or "success"
+    by_run = json.loads(os.environ.get("ORCH_FAKE_STATUS_BY_RUN") or "{}")
+    run_id = request.get("run_id")
+    if run_id in by_run:
+        role = by_run[run_id]
     case_id = role if role.startswith("status_get_") else f"status_get_{role}"
     case = cases.get(case_id)
     if case is None:
@@ -72,21 +79,79 @@ def _status_response(cases: dict, operation: str, data_dir: Path) -> dict:
     if status_file:
         golden["response"]["result"] = json.loads(
             Path(status_file).read_text(encoding="utf-8"))
+    plan_paths = json.loads(os.environ.get("ORCH_FAKE_PLAN_PATH_BY_RUN") or "{}")
+    result = golden["response"]["result"]
+    if run_id:
+        result["run"]["id"] = run_id
+    plan_document = result.get("plan_document")
+    if run_id in plan_paths and isinstance(plan_document, dict):
+        plan_document["document"]["path"] = plan_paths[run_id]
     watch_file = os.environ.get("ORCH_FAKE_WATCH_TEXT_FILE")
     if watch_file:
-        golden["response"]["result"]["watch_text"] = Path(watch_file).read_text(
-            encoding="utf-8")
+        result["watch_text"] = Path(watch_file).read_text(encoding="utf-8")
     if os.environ.get("ORCH_FAKE_WATCH_MUTATE_ON_REFRESH"):
         counter = data_dir / "status-observations"
         observations = int(counter.read_text(encoding="utf-8")) if counter.is_file() else 0
         observations += 1
         counter.write_text(str(observations), encoding="utf-8")
-        snapshot = golden["response"]["result"].get("watch_snapshot")
+        snapshot = result.get("watch_snapshot")
         if snapshot and observations > 1:
             for row in snapshot.get("rows", []):
                 cells = row.get("cells") or []
                 if cells:
                     cells[-1] = f"{cells[-1]}\nrefresh observation {observations}"
+    return golden
+
+
+def _file_read_response(cases: dict, request: dict) -> dict:
+    params = request.get("params") or {}
+    kind = params.get("kind")
+    case_id = "files_read_plan_success" if kind == "plan" else "files_read_success"
+    golden = json.loads(json.dumps(cases[case_id]))
+    result = golden["response"].get("result")
+    if result:
+        result["document"]["path"] = params.get("path", result["document"]["path"])
+        if kind == "plan":
+            result["text"] = os.environ.get("ORCH_FAKE_PLAN_TEXT", "# Plan\n")
+        else:
+            result["text"] = os.environ.get("ORCH_FAKE_FILE_TEXT", result["text"])
+    return golden
+
+
+def _file_save_response(cases: dict, request: dict) -> dict:
+    if os.environ.get("ORCH_FAKE_SAVE_STALE"):
+        return json.loads(json.dumps(cases["error_stale_document"]))
+    golden = json.loads(json.dumps(cases["files_save_success"]))
+    params = request.get("params") or {}
+    text = str(params.get("text", ""))
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    result = golden["response"]["result"]
+    result["document"] = {"path": params.get("path"), "sha256": digest}
+    for update in result.get("answer_updates", []):
+        update["document"] = {"path": params.get("path"), "sha256": digest}
+    return golden
+
+
+def _node_output_response(cases: dict, request: dict) -> dict:
+    role = os.environ.get("ORCH_FAKE_OUTPUT_CASE") or "success"
+    case_id = role if role.startswith("node_output_read_") else f"node_output_read_{role}"
+    delay = int(os.environ.get("ORCH_FAKE_OUTPUT_DELAY_MS") or "0")
+    if delay > 0:
+        time.sleep(delay / 1000)
+    golden = json.loads(json.dumps(cases.get(case_id, cases["node_output_read_success"])))
+    params = request.get("params") or {}
+    document = params.get("document") or {}
+    result = golden["response"].get("result")
+    if result:
+        result["document"] = {
+            "path": document.get("path"),
+            "sha256": document.get("sha256"),
+        }
+        template = os.environ.get(
+            "ORCH_FAKE_OUTPUT_TEXT",
+            "# Recorded output\n\nDocument: {path}\nNode: {node_id}\n")
+        result["text"] = template.format(
+            path=document.get("path"), node_id=params.get("node_id"))
     return golden
 
 
@@ -146,7 +211,13 @@ def main(argv: list[str]) -> int:
         marker.write_text("failed once", encoding="utf-8")
         golden = json.loads(json.dumps(cases["error_invalid_request"]))
     elif operation == "status.get":
-        golden = _status_response(cases, operation, data_dir)
+        golden = _status_response(cases, operation, data_dir, request)
+    elif operation == "files.read":
+        golden = _file_read_response(cases, request)
+    elif operation == "files.save":
+        golden = _file_save_response(cases, request)
+    elif operation == "node.output.read":
+        golden = _node_output_response(cases, request)
     else:
         case_id = CASE_BY_OPERATION.get(operation)
         if case_id is None:

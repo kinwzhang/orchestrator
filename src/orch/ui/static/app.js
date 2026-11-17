@@ -8,7 +8,7 @@ const NODE_WIDTH = 232;
 const COLUMN_GAP = 26;
 const ROW_GAP = 62;
 const CANVAS_PAD = 18;
-const OUTPUT_PREVIEW_LINES = 5;
+const OUTPUT_PREVIEW_CHARS = 320;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const state = {
@@ -39,6 +39,9 @@ const state = {
   clock: () => Date.now(),
   refreshIntervalMs: 1000,
   selectedSnapshot: null,
+  plan: null,
+  outputRequestToken: 0,
+  outputViewer: null,
 };
 
 function uuid() {
@@ -199,7 +202,12 @@ async function openDevelopment(run) {
   state.revision = run.revision;
   state.selectedNodeId = null;
   state.pinnedNode = null;
+  state.plan = null;
+  state.outputViewer = null;
+  state.outputRequestToken += 1;
   document.getElementById("history-banner").hidden = true;
+  document.getElementById("plan-panel").hidden = true;
+  document.getElementById("node-output-viewer").hidden = true;
   openTab(run);
   document.getElementById("new-development-view").hidden = true;
   document.getElementById("development-view").hidden = false;
@@ -222,12 +230,18 @@ async function ensureRegistryRevision() {
 
 async function refreshStatus() {
   if (!state.run) return;
-  const response = await gateway("status.get", {}, { runId: state.run.id, revision: null });
+  const requestedRunId = state.run.id;
+  const response = await gateway("status.get", {}, { runId: requestedRunId, revision: null });
+  // A slow reply for a development that is no longer selected must never
+  // overwrite the newly selected development.
+  if (!state.run || state.run.id !== requestedRunId) return;
   const status = response.result;
+  const previousPlanDocument = state.status ? state.status.plan_document : null;
   state.status = status;
   state.revision = response.revision || status.run.revision;
   renderTimeline(status);
   renderWatch(status);
+  updatePlanAvailability(previousPlanDocument, status.plan_document);
   const label = `${status.run.stage} · ${status.run.phase}`;
   text(document.getElementById("development-status"), label);
   text(document.getElementById("header-status"), `${status.run.slug}: ${label}`);
@@ -235,81 +249,168 @@ async function refreshStatus() {
   window.__orchTest.status = status;
 }
 
-function measureCausalLayout(nodes) {
-  const known = new Set(nodes.map((node) => node.id));
-  const parents = new Map();
-  for (const node of nodes) {
-    parents.set(node.id, Array.isArray(node.predecessor_ids)
-      ? node.predecessor_ids.filter((id) => known.has(id) && id !== node.id)
-      : null);
+function compareIdSequences(a, b) {
+  const length = Math.min(a.length, b.length);
+  for (let index = 0; index < length; index += 1) {
+    if (a[index] < b[index]) return -1;
+    if (a[index] > b[index]) return 1;
   }
-  const primaryRoot = nodes.find((node) => Array.isArray(node.predecessor_ids)
-    && node.predecessor_ids.length === 0 && node.kind !== "placeholder") || null;
+  return a.length - b.length;
+}
+
+function canonicalEndpoint(actual, currentId) {
+  if (!actual.length) return null;
+  const current = actual.find((node) => node.id === currentId);
+  if (current) return current;
+  const hasSuccessor = (id) => actual.some((other) => Array.isArray(other.predecessor_ids)
+    && other.predecessor_ids.includes(id));
+  const frontier = actual.filter((node) => !hasSuccessor(node.id));
+  const startedValue = (node) => {
+    const parsed = node.started_at ? Date.parse(node.started_at) : NaN;
+    return Number.isNaN(parsed) ? null : parsed;
+  };
+  const ordered = [...frontier].sort((a, b) => {
+    const left = startedValue(a);
+    const right = startedValue(b);
+    if (left !== right) {
+      if (left === null) return 1;
+      if (right === null) return -1;
+      return right - left;
+    }
+    if (a.id < b.id) return -1;
+    if (a.id > b.id) return 1;
+    return 0;
+  });
+  return ordered[0] || actual[actual.length - 1];
+}
+
+function measureCausalLayout(nodes, currentId) {
+  const actual = nodes.filter((node) => node.kind !== "placeholder");
+  const actualIds = new Set(actual.map((node) => node.id));
+  const parents = new Map();
+  for (const node of actual) {
+    if (Array.isArray(node.predecessor_ids)) {
+      parents.set(node.id, [...new Set(node.predecessor_ids.filter(
+        (id) => actualIds.has(id) && id !== node.id))]);
+    } else {
+      parents.set(node.id, null);
+    }
+  }
+  const endpoint = canonicalEndpoint(actual, currentId);
+  const bestPath = new Map();
   const ranks = new Map();
-  if (primaryRoot) {
-    ranks.set(primaryRoot.id, 0);
-    let changed = true;
-    let guard = nodes.length + 1;
-    while (changed && guard-- > 0) {
-      changed = false;
-      for (const node of nodes) {
-        if (ranks.has(node.id)) continue;
-        const edges = parents.get(node.id);
-        if (!edges || edges.length === 0) continue;
-        if (edges.every((id) => ranks.has(id))) {
-          ranks.set(node.id, Math.max(...edges.map((id) => ranks.get(id))) + 1);
-          changed = true;
-        }
+  for (const node of actual) {
+    const edges = parents.get(node.id);
+    if (edges === null || edges.length === 0) {
+      bestPath.set(node.id, [node.id]);
+      ranks.set(node.id, 0);
+    }
+  }
+  let changed = true;
+  let guard = actual.length * 4 + 8;
+  while (changed && guard-- > 0) {
+    changed = false;
+    for (const node of actual) {
+      const edges = parents.get(node.id);
+      if (!edges || edges.length === 0) continue;
+      const candidates = edges.map((id) => bestPath.get(id)).filter(Boolean);
+      if (!candidates.length) continue;
+      const longest = Math.max(...candidates.map((path) => path.length));
+      const options = candidates
+        .filter((path) => path.length === longest)
+        .map((path) => [...path, node.id]);
+      options.sort(compareIdSequences);
+      const chosen = options[0];
+      const previous = bestPath.get(node.id);
+      if (!previous || chosen.length > previous.length
+          || (chosen.length === previous.length
+            && compareIdSequences(chosen, previous) < 0)) {
+        bestPath.set(node.id, chosen);
+        ranks.set(node.id, chosen.length - 1);
+        changed = true;
       }
     }
   }
-  let nextUnlinkedRank = ranks.size ? Math.max(...ranks.values()) + 1 : 0;
+  for (const node of actual) {
+    if (!bestPath.has(node.id)) {
+      bestPath.set(node.id, [node.id]);
+      ranks.set(node.id, 0);
+    }
+  }
+  const linked = new Set();
+  for (const node of actual) {
+    const edges = parents.get(node.id);
+    if (edges === null) continue;
+    if (edges.length === 0 || bestPath.get(node.id).length > 1) linked.add(node.id);
+  }
+  const linkedIds = [...linked];
+  let spineIds;
+  if (endpoint && linkedIds.length) {
+    const path = bestPath.get(endpoint.id) || [endpoint.id];
+    spineIds = linked.has(endpoint.id) ? path : [endpoint.id];
+  } else if (endpoint) {
+    spineIds = [endpoint.id];
+  } else {
+    spineIds = [];
+  }
+  spineIds = spineIds.filter((id) => actualIds.has(id));
+  if (!linkedIds.length) {
+    actual.forEach((node, index) => ranks.set(node.id, index));
+  } else {
+    const maxLinkedRank = Math.max(...linkedIds.map((id) => ranks.get(id)));
+    let nextUnlinkedRank = maxLinkedRank + 1;
+    for (const node of actual) {
+      if (linked.has(node.id)) continue;
+      ranks.set(node.id, nextUnlinkedRank);
+      nextUnlinkedRank += 1;
+    }
+  }
+  let nextPlaceholderRank = actual.length
+    ? Math.max(...actual.map((node) => ranks.get(node.id))) + 1 : 0;
   for (const node of nodes) {
-    if (ranks.has(node.id)) continue;
-    ranks.set(node.id, nextUnlinkedRank);
-    nextUnlinkedRank += 1;
+    if (node.kind !== "placeholder") continue;
+    ranks.set(node.id, nextPlaceholderRank);
+    nextPlaceholderRank += 1;
   }
   const rows = new Map();
-  for (const node of nodes) {
-    const rank = ranks.get(node.id);
-    if (!rows.has(rank)) rows.set(rank, []);
-    rows.get(rank).push(node);
-  }
-  // Assign a horizontal column to each linked node. A first child continues its
-  // parent's column; parallel siblings are spread into adjacent columns; a join
-  // sits at the mean of its prerequisites so its connectors visibly converge.
+  const rankOrder = [...new Set(nodes.map((node) => ranks.get(node.id)))].sort((a, b) => a - b);
+  for (const rank of rankOrder) rows.set(rank, []);
+  for (const node of nodes) rows.get(ranks.get(node.id)).push(node);
+
   const columns = new Map();
-  const linked = new Set(ranks.keys());
-  const rankOrder = [...rows.keys()].sort((a, b) => a - b);
+  const spine = new Set(spineIds);
+  for (const id of spineIds) columns.set(id, 0);
   for (const rank of rankOrder) {
-    const row = rows.get(rank).filter((node) => linked.has(node.id));
-    if (!row.length) continue;
-    const desired = row.map((node) => {
-      if (primaryRoot && node.id === primaryRoot.id) return 0;
+    const row = rows.get(rank);
+    const others = row.filter((node) => !spine.has(node.id));
+    if (!others.length) continue;
+    const desired = new Map();
+    for (const node of others) {
       const edges = (parents.get(node.id) || []).filter((id) => columns.has(id));
-      if (!edges.length) return 0;
-      return edges.reduce((total, id) => total + columns.get(id), 0) / edges.length;
-    });
-    const order = row.map((node, index) => ({ node, desired: desired[index] }))
-      .sort((a, b) => (a.desired - b.desired)
-        || (nodes.indexOf(a.node) - nodes.indexOf(b.node)));
-    let previous = -Infinity;
-    for (const entry of order) {
-      const column = Math.max(entry.desired, previous + 1);
-      columns.set(entry.node.id, column);
+      desired.set(node.id, edges.length
+        ? edges.reduce((total, id) => total + columns.get(id), 0) / edges.length
+        : 1);
+    }
+    const order = [...others].sort((a, b) => (desired.get(a.id) - desired.get(b.id))
+      || (nodes.indexOf(a) - nodes.indexOf(b)));
+    let previous = row.some((node) => spine.has(node.id)) ? 0 : 0;
+    for (const node of order) {
+      let column = Math.max(1, Math.round(desired.get(node.id)));
+      if (column <= previous) column = previous + 1;
+      columns.set(node.id, column);
       previous = column;
     }
   }
-  const linkedColumns = [...columns.values()];
-  const anchor = linkedColumns.length
-    ? (Math.min(...linkedColumns) + Math.max(...linkedColumns)) / 2 : 0;
   for (const node of nodes) {
-    if (!columns.has(node.id)) columns.set(node.id, anchor);
+    if (!columns.has(node.id)) columns.set(node.id, linkedIds.length ? 1 : 0);
   }
-  return { ranks, rows, parents, columns };
+  return {
+    ranks, rows, parents, columns, endpoint, spine,
+    spineIds: [...spineIds], linked,
+  };
 }
 
-function relationLabel(node, index, nodes, linkedParents) {
+function relationLabel(node, index, nodes, linkedParents, branch) {
   const edges = linkedParents || [];
   const successors = nodes.filter((other) => (other.predecessor_ids || []).includes(node.id)
     && Array.isArray(other.predecessor_ids));
@@ -326,6 +427,8 @@ function relationLabel(node, index, nodes, linkedParents) {
   }
   if (successors.length > 1) parts.push(`Forks to ${successors.length} parallel nodes`);
   if (edges.length > 1) parts.push(`Joins ${edges.length} predecessors`);
+  if (branch && branch.active) parts.push("Active parallel branch");
+  else if (branch && branch.offSpine) parts.push("Off main path");
   return parts.join(" · ");
 }
 
@@ -402,6 +505,10 @@ function renderTimeline(status) {
   const timeline = document.getElementById("timeline");
   const canvas = document.getElementById("timeline-canvas");
   const scroll = document.getElementById("timeline-scroll");
+  const savedScroll = { top: scroll.scrollTop, left: scroll.scrollLeft };
+  const active = document.activeElement && document.activeElement.closest
+    ? document.activeElement.closest("[data-node-id]") : null;
+  const focusedNodeId = active ? active.dataset.nodeId : null;
   timeline.replaceChildren();
   canvas.style.width = "0px";
   canvas.style.height = "0px";
@@ -414,9 +521,11 @@ function renderTimeline(status) {
     canvas.style.width = "100%";
     canvas.style.height = "140px";
     renderNodeDetail(null, status);
+    window.__orchTest.spineIds = [];
+    window.__orchTest.primaryEndpointId = null;
     return;
   }
-  const layout = measureCausalLayout(nodes);
+  const layout = measureCausalLayout(nodes, status.current_node_id);
   if (!state.selectedNodeId || !nodeById(nodes, state.selectedNodeId)) {
     state.selectedNodeId = status.current_node_id || nodes[nodes.length - 1].id;
   }
@@ -429,13 +538,15 @@ function renderTimeline(status) {
   const rowNodes = [...layout.rows.keys()].sort((a, b) => a - b)
     .map((rank) => layout.rows.get(rank));
   const columnValues = [...layout.columns.values()];
-  const minColumn = Math.min(...columnValues);
-  const maxColumn = Math.max(...columnValues);
+  const minColumn = Math.min(0, ...columnValues);
+  const maxColumn = Math.max(0, ...columnValues);
   const graphWidth = (maxColumn - minColumn) * (NODE_WIDTH + COLUMN_GAP) + NODE_WIDTH;
   const requiredWidth = graphWidth + CANVAS_PAD * 2;
   const availableWidth = Math.max(320, scroll.clientWidth - 2);
   const canvasWidth = Math.max(requiredWidth, availableWidth);
-  const graphOffset = Math.max(CANVAS_PAD, Math.round((canvasWidth - graphWidth) / 2));
+  // The evidenced main spine always begins at the fixed left padding. The graph
+  // is never centred, so dead-end branches grow to the right.
+  const graphOffset = CANVAS_PAD;
   canvas.style.width = `${canvasWidth}px`;
 
   const cards = new Map();
@@ -447,8 +558,10 @@ function renderTimeline(status) {
     item.dataset.state = node.state;
     item.dataset.kind = node.kind;
     item.dataset.depth = String(layout.ranks.get(node.id));
+    item.dataset.lane = String(layout.columns.get(node.id));
     item.dataset.predecessorIds = (node.predecessor_ids || []).join(",");
     item.style.setProperty("--node-depth", String(layout.ranks.get(node.id)));
+    if (layout.spine.has(node.id)) item.classList.add("node-spine");
     if (!Array.isArray(node.predecessor_ids)) item.classList.add("node-legacy");
     else if ((node.predecessor_ids || []).length === 0 && node.kind !== "placeholder") {
       item.classList.add("node-legacy");
@@ -456,6 +569,11 @@ function renderTimeline(status) {
     if (node.kind === "placeholder") item.classList.add("node-unlinked");
     if (status.current_node_id === node.id) item.classList.add("current");
     if (selected && selected.id === node.id) item.classList.add("selected");
+    const offSpine = node.kind !== "placeholder" && layout.linked.has(node.id)
+      && !layout.spine.has(node.id);
+    const activeBranch = offSpine && !TERMINAL_STATES.has(node.state);
+    if (offSpine) item.classList.add("node-off-path");
+    if (activeBranch) item.classList.add("node-active-branch");
 
     const card = document.createElement("div");
     card.className = "node-card";
@@ -471,7 +589,8 @@ function renderTimeline(status) {
     meta.textContent = `${node.kind} · ${node.attempt_id ? `attempt ${node.attempt_id}` : "stage visit"} · started ${localTime(node.started_at)} · ended ${localTime(node.completed_at)}`;
     const relation = document.createElement("span");
     relation.className = "node-relation";
-    relation.textContent = relationLabel(node, index, nodes, layout.parents.get(node.id));
+    relation.textContent = relationLabel(node, index, nodes, layout.parents.get(node.id),
+      { offSpine, active: activeBranch });
     card.append(label, meta, relation);
 
     const elapsed = describeElapsed(node, nowMs);
@@ -532,9 +651,10 @@ function renderTimeline(status) {
     item.style.left = `${position.left}px`;
     item.style.top = `${position.top}px`;
   }
-  canvas.style.height = `${Math.max(160, y - ROW_GAP + CANVAS_PAD)}px`;
+  const canvasHeight = Math.max(160, y - ROW_GAP + CANVAS_PAD);
+  canvas.style.height = `${canvasHeight}px`;
   const svg = document.getElementById("timeline-edges");
-  svg.setAttribute("viewBox", `0 0 ${canvasWidth} ${Math.max(160, y - ROW_GAP + CANVAS_PAD)}`);
+  svg.setAttribute("viewBox", `0 0 ${canvasWidth} ${canvasHeight}`);
   drawCausalEdges(layout, cards);
 
   const banner = document.getElementById("history-banner");
@@ -544,13 +664,47 @@ function renderTimeline(status) {
       `Pinned historical view: ${state.pinnedNode.stage} (${state.pinnedNode.state}); refresh does not follow the current node.`);
   }
   renderNodeDetail(selected, status);
+  // Preserve the operator's viewport and focus across rebuilds. Only an
+  // explicit navigation action may move the timeline.
+  scroll.scrollTop = savedScroll.top;
+  scroll.scrollLeft = savedScroll.left;
+  if (focusedNodeId && items.has(focusedNodeId)) {
+    cards.get(focusedNodeId).focus({ preventScroll: true });
+  }
   window.__orchTest.selectedNodeId = state.selectedNodeId;
+  window.__orchTest.spineIds = [...layout.spineIds];
+  window.__orchTest.primaryEndpointId = layout.endpoint ? layout.endpoint.id : null;
+  window.__orchTest.laneById = Object.fromEntries([...layout.columns.entries()]);
   window.__orchTest.nodePositions = Object.fromEntries([...positions.entries()].map(([id, value]) => [id, { ...value }]));
 }
 
 function selectNode(node) {
+  if (!node) return;
+  if (state.selectedNodeId !== node.id) {
+    state.outputRequestToken += 1;
+    state.outputViewer = null;
+    document.getElementById("node-output-viewer").hidden = true;
+  }
   state.selectedNodeId = node.id;
   if (state.status) renderTimeline(state.status);
+}
+
+function scrollCurrentIntoView() {
+  const id = state.selectedNodeId;
+  if (!id) return;
+  const element = document.querySelector(`[data-node-id="${CSS.escape(id)}"]`);
+  if (!element) return;
+  const scroll = document.getElementById("timeline-scroll");
+  const itemRect = element.getBoundingClientRect();
+  const areaRect = scroll.getBoundingClientRect();
+  if (itemRect.top < areaRect.top) scroll.scrollTop -= areaRect.top - itemRect.top;
+  else if (itemRect.bottom > areaRect.bottom) {
+    scroll.scrollTop += itemRect.bottom - areaRect.bottom;
+  }
+  if (itemRect.left < areaRect.left) scroll.scrollLeft -= areaRect.left - itemRect.left;
+  else if (itemRect.right > areaRect.right) {
+    scroll.scrollLeft += itemRect.right - areaRect.right;
+  }
 }
 
 function nodeAcceptsInput(node, status) {
@@ -564,6 +718,7 @@ function renderNodeDetail(node, status) {
   const meta = document.getElementById("node-detail-meta");
   const activity = document.getElementById("node-activity");
   const output = document.getElementById("node-output");
+  const viewer = document.getElementById("node-output-viewer");
   activity.replaceChildren();
   output.replaceChildren();
   const interaction = document.getElementById("interaction");
@@ -571,7 +726,14 @@ function renderNodeDetail(node, status) {
     text(title, "Node activity");
     text(meta, "Select a node to inspect its activity.");
     interaction.hidden = true;
+    viewer.hidden = true;
+    state.outputViewer = null;
     return;
+  }
+  if (state.outputViewer && state.outputViewer.nodeId !== node.id) {
+    state.outputViewer = null;
+    viewer.hidden = true;
+    state.outputRequestToken += 1;
   }
   text(title, `${node.stage} — ${String(node.state).replaceAll("_", " ")}`);
   const elapsed = describeElapsed(node, state.clock());
@@ -606,13 +768,27 @@ function renderNodeDetail(node, status) {
   if (refs.length === 0) {
     const row = document.createElement("div");
     row.className = "output-ref";
-    row.textContent = "No output references are retained for this node.";
+    row.textContent = "No recorded Markdown output is available for this node.";
     output.append(row);
   }
   for (const ref of refs) {
     const row = document.createElement("div");
     row.className = "output-ref";
-    row.textContent = `Output: ${ref.path} (sha256 ${String(ref.sha256).slice(0, 12)}…)`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "output-open";
+    button.dataset.outputPath = ref.path;
+    button.textContent = `Open recorded output: ${String(ref.path).split(/[\\/]/).pop()}`;
+    button.title = `${ref.path} (sha256 ${String(ref.sha256).slice(0, 12)}…)`;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openNodeOutput(node, ref);
+    });
+    row.append(button);
+    const hash = document.createElement("span");
+    hash.className = "output-hash";
+    hash.textContent = ` sha256 ${String(ref.sha256).slice(0, 12)}…`;
+    row.append(hash);
     output.append(row);
   }
 
@@ -625,32 +801,126 @@ function renderNodeDetail(node, status) {
   }
 }
 
+function showOutputViewerMessage(message) {
+  const viewer = document.getElementById("node-output-viewer");
+  viewer.hidden = false;
+  const error = document.getElementById("node-output-message");
+  error.hidden = false;
+  error.textContent = message;
+  document.getElementById("node-output-content").replaceChildren();
+  document.getElementById("node-output-meta").textContent = "";
+}
+
+async function openNodeOutput(node, ref) {
+  if (!state.run || !ref || !ref.path) return;
+  const token = state.outputRequestToken + 1;
+  state.outputRequestToken = token;
+  const runId = state.run.id;
+  const nodeId = node.id;
+  const viewer = document.getElementById("node-output-viewer");
+  viewer.hidden = false;
+  document.getElementById("node-output-message").hidden = true;
+  document.getElementById("node-output-content").replaceChildren();
+  text(document.getElementById("node-output-title"), `Recorded output for ${node.stage}`);
+  text(document.getElementById("node-output-meta"), `${ref.path} · sha256 ${String(ref.sha256)}`);
+  try {
+    const response = await gateway("node.output.read", {
+      node_id: nodeId,
+      document: { path: ref.path, sha256: ref.sha256 },
+    }, { runId, revision: null });
+    if (token !== state.outputRequestToken || !state.run || state.run.id !== runId
+        || state.selectedNodeId !== nodeId) return;
+    const result = response.result;
+    state.outputViewer = { nodeId, runId, path: result.document.path };
+    const html = await postMarkdown(result.text);
+    if (token !== state.outputRequestToken || !state.run || state.run.id !== runId
+        || state.selectedNodeId !== nodeId) return;
+    document.getElementById("node-output-content").innerHTML = html;
+    document.getElementById("node-output-message").hidden = true;
+    text(document.getElementById("node-output-meta"),
+      `${result.document.path} · sha256 ${result.document.sha256} · read-only`);
+  } catch (error) {
+    if (token !== state.outputRequestToken || !state.run || state.run.id !== runId
+        || state.selectedNodeId !== nodeId) return;
+    const code = error && error.error ? String(error.error.code) : "error";
+    const message = error && error.message ? error.message : "The recorded output could not be read.";
+    showOutputViewerMessage(`${code}: ${message}. The workflow was not changed.`);
+  }
+}
+
+const TRANSPORT_TEXT_KEYS = [
+  "text", "message", "assistant_text", "content", "reply", "output", "delta", "summary",
+];
+
+function extractTransportText(value) {
+  const raw = String(value ?? "").replace(/\r\n/g, "\n");
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return raw;
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (error) {
+    return raw;
+  }
+  const texts = [];
+  const visit = (node, depth) => {
+    if (depth > 8 || node === null || node === undefined) return;
+    if (typeof node === "string") {
+      if (node.trim()) texts.push(node);
+      return;
+    }
+    if (Array.isArray(node)) {
+      node.slice(0, 80).forEach((item) => visit(item, depth + 1));
+      return;
+    }
+    if (typeof node !== "object") return;
+    let found = false;
+    for (const key of TRANSPORT_TEXT_KEYS) {
+      if (typeof node[key] === "string" && node[key].trim()) {
+        texts.push(node[key]);
+        found = true;
+      }
+    }
+    if (found) return;
+    for (const key of ["result", "data", "payload", "params", "item", "event", "events"]) {
+      if (key in node) visit(node[key], depth + 1);
+    }
+  };
+  visit(parsed, 0);
+  const joined = texts.join("\n").trim();
+  return joined || raw;
+}
+
+function compactPreviewText(value) {
+  const extracted = extractTransportText(value).replace(/\s+/g, " ").trim();
+  if (extracted.length <= OUTPUT_PREVIEW_CHARS) return { text: extracted, truncated: false };
+  return { text: `${extracted.slice(0, OUTPUT_PREVIEW_CHARS - 1)}…`, truncated: true };
+}
+
 function previewOutput(value) {
-  const clean = String(value ?? "").replace(/\r\n/g, "\n");
-  if (!clean.length) {
+  const raw = String(value ?? "");
+  if (!raw.trim()) {
     const empty = document.createElement("span");
     empty.className = "output-preview output-empty";
     empty.textContent = "(no output)";
-    return { element: empty, empty: true, lines: 0 };
+    return { element: empty, empty: true, lines: 0, text: "", truncated: false };
   }
-  const lines = clean.split("\n");
-  while (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  const compact = compactPreviewText(raw);
   const container = document.createElement("span");
   container.className = "output-preview";
-  const shown = lines.length > OUTPUT_PREVIEW_LINES
-    ? lines.slice(0, OUTPUT_PREVIEW_LINES - 1) : lines;
-  shown.forEach((line, index) => {
-    if (index > 0) container.append(document.createTextNode("\n"));
-    container.append(document.createTextNode(line));
-  });
-  if (lines.length > OUTPUT_PREVIEW_LINES) {
-    container.append(document.createTextNode("\n"));
+  container.textContent = compact.text;
+  const lineCount = raw.replace(/\r\n/g, "\n").trimEnd().split("\n").length;
+  if (compact.truncated || lineCount > 1) {
     const marker = document.createElement("span");
     marker.className = "output-marker";
-    marker.textContent = `… ${lines.length - shown.length} more lines; hover or focus for the complete frozen output`;
+    marker.textContent = " More; hover or focus for the complete frozen output";
     container.append(marker);
   }
-  return { element: container, empty: false, lines: lines.length };
+  return {
+    element: container, empty: false,
+    lines: lineCount,
+    text: compact.text, truncated: compact.truncated,
+  };
 }
 
 let overlayCloseTimer = null;
@@ -717,39 +987,52 @@ function renderWatch(status) {
   wrap.className = "watch-table-wrap";
   const table = document.createElement("table");
   table.id = "watch-table";
+  const widths = [10, 8, 9, 9, 15, 7, 12, 8, 22];
   const head = document.createElement("thead");
   const headRow = document.createElement("tr");
-  columns.forEach((column) => {
+  columns.forEach((column, index) => {
     const cell = document.createElement("th");
     cell.scope = "col";
     cell.textContent = column;
+    if (widths[index]) cell.style.width = `${widths[index]}%`;
     headRow.append(cell);
   });
   head.append(headRow);
   table.append(head);
   const body = document.createElement("tbody");
   const outputIndex = columns.findIndex((column) => String(column).toLowerCase() === "output");
+  const compactIndexes = new Set([
+    columns.findIndex((column) => ["Provider", "Model"].includes(String(column))),
+  ]);
+  const previews = [];
   for (const row of rows) {
     const tr = document.createElement("tr");
     tr.dataset.logicalId = row.logical_id;
     if (row.attempt_id) tr.dataset.attemptId = row.attempt_id;
     (row.cells || []).forEach((value, index) => {
       const cell = document.createElement("td");
+      const rawValue = String(value ?? "");
       if (index === outputIndex) {
         cell.className = "output-cell";
         cell.tabIndex = 0;
         cell.dataset.rowKey = `${row.logical_id}:${row.attempt_id || ""}`;
-        cell.dataset.fullOutput = String(value ?? "");
+        cell.dataset.fullOutput = rawValue;
         cell.setAttribute("aria-label", `Complete output for ${row.logical_id}; focus to inspect`);
         const previewValue = previewOutput(value);
         cell.append(previewValue.element);
+        cell.title = extractTransportText(rawValue).slice(0, 400);
         cell.addEventListener("mouseenter", () => openOutputOverlay(cell));
         cell.addEventListener("focusin", () => openOutputOverlay(cell));
         cell.addEventListener("mouseleave", () => scheduleOverlayClose());
         cell.addEventListener("focusout", () => scheduleOverlayClose());
         tr.dataset.outputLines = String(previewValue.lines);
+        previews.push({ text: previewValue.text, truncated: previewValue.truncated });
       } else {
-        cell.textContent = String(value ?? "");
+        cell.textContent = rawValue;
+        if (compactIndexes.has(index)) {
+          cell.classList.add("compact-cell");
+          cell.title = rawValue;
+        }
       }
       tr.append(cell);
     });
@@ -762,6 +1045,7 @@ function renderWatch(status) {
     columns: [...columns],
     rows: rows.length,
     outputLines: [...body.querySelectorAll("tr")].map((row) => Number(row.dataset.outputLines || 0)),
+    previews,
   };
 }
 
@@ -1066,35 +1350,157 @@ async function approvalStep() {
   }
 }
 
+function planRevisionLabel(planDocument, observed) {
+  if (!planDocument || !planDocument.document) return "Plan reference unavailable";
+  if (!planDocument.approved_sha256) return "Approval identity unavailable";
+  if (!observed || !observed.sha256) return "Observed revision unavailable";
+  return planDocument.approved_sha256 === observed.sha256
+    ? "Approved revision" : "Current unapproved draft";
+}
+
+function renderPlanObservation() {
+  const plan = state.plan;
+  if (!plan) return;
+  const observed = plan.observed;
+  text(document.getElementById("plan-revision"), planRevisionLabel(plan.planDocument, observed));
+  text(document.getElementById("plan-path"),
+    `${observed.path} · sha256 ${observed.sha256}`);
+  const approved = plan.planDocument && plan.planDocument.approved_sha256;
+  text(document.getElementById("plan-approval-hash"),
+    approved ? `Recorded approval hash ${approved}` : "No recorded approval hash is available for this input.");
+  const label = planRevisionLabel(plan.planDocument, observed);
+  const note = document.getElementById("plan-note");
+  if (label === "Approved revision") {
+    note.textContent = "This exact document matches the recorded approval hash. Saving it still requires renewed approval.";
+  } else if (label === "Current unapproved draft") {
+    note.textContent = "The current document differs from the recorded approval hash; it is a draft and is not approved.";
+  } else {
+    note.textContent = "Approval identity is unavailable for this document; the interface does not claim it is approved.";
+  }
+  document.getElementById("plan-content").innerHTML = plan.html || "";
+  document.getElementById("plan-editor").value = plan.text || "";
+  document.getElementById("plan-viewer").hidden = false;
+}
+
+function updatePlanAvailability(previous, current) {
+  const panel = document.getElementById("plan-panel");
+  if (panel.hidden) return;
+  if (!current || !current.document) {
+    text(document.getElementById("plan-revision"), "Plan reference unavailable");
+    text(document.getElementById("plan-path"),
+      "No canonical plan metadata is recorded for this development.");
+    document.getElementById("plan-message").hidden = false;
+    document.getElementById("plan-message").textContent =
+      "The run has no usable canonical plan reference; the interface will not fall back to the project root or another development.";
+    document.getElementById("plan-viewer").hidden = true;
+    state.plan = null;
+    return;
+  }
+  const changed = !previous || !previous.document
+    || previous.document.path !== current.document.path
+    || previous.document.sha256 !== current.document.sha256;
+  if (changed) {
+    // A status refresh observed a different plan document; an old observation
+    // must never be relabelled as the new approved revision.
+    if (state.plan && state.plan.observed
+        && state.plan.observed.path === current.document.path) {
+      return;
+    }
+    state.plan = null;
+    document.getElementById("plan-viewer").hidden = true;
+  }
+}
+
 async function showPlan() {
   if (!state.run) return;
-  const path = `${state.run.project_root}/plan.md`;
+  const panel = document.getElementById("plan-panel");
+  panel.hidden = false;
+  document.getElementById("plan-message").hidden = true;
+  if (!state.status || state.status.run.id !== state.run.id) {
+    // Never read a plan using another development's stale status.
+    await refreshStatus();
+    if (!state.run || !state.status || state.status.run.id !== state.run.id) return;
+  }
+  const planDocument = state.status ? state.status.plan_document : null;
+  if (!planDocument || !planDocument.document) {
+    state.plan = null;
+    text(document.getElementById("plan-revision"), "Plan reference unavailable");
+    text(document.getElementById("plan-path"),
+      "No canonical plan metadata is recorded for this development.");
+    document.getElementById("plan-viewer").hidden = true;
+    document.getElementById("plan-message").hidden = false;
+    document.getElementById("plan-message").textContent =
+      "No canonical plan reference was recorded for this run. The interface refuses to guess a project-root plan or another development's plan.";
+    return;
+  }
+  const runId = state.run.id;
+  const path = planDocument.document.path;
   try {
     const response = await gateway("files.read", { kind: "plan", path },
-      { runId: state.run.id, revision: null });
+      { runId, revision: null });
+    if (!state.run || state.run.id !== runId) return;
+    const observed = response.result.document;
+    state.plan = {
+      runId,
+      planDocument,
+      observed,
+      text: response.result.text,
+      html: "",
+    };
     const html = await postMarkdown(response.result.text);
-    document.getElementById("plan-content").innerHTML = html;
-    document.getElementById("plan-editor").value = response.result.text;
-    document.getElementById("plan-viewer").hidden = false;
+    if (!state.run || state.run.id !== runId || !state.plan
+        || state.plan.observed.path !== observed.path) return;
+    state.plan.html = html;
+    renderPlanObservation();
+    document.getElementById("plan-message").hidden = true;
+    document.getElementById("plan-edit").hidden = false;
+    document.getElementById("plan-editor").hidden = true;
+    document.getElementById("plan-save").hidden = true;
   } catch (error) {
-    showPopup(error);
+    if (!state.run || state.run.id !== runId) return;
+    document.getElementById("plan-viewer").hidden = true;
+    document.getElementById("plan-message").hidden = false;
+    const code = error && error.error ? error.error.code : "error";
+    document.getElementById("plan-message").textContent =
+      `${code}: ${error && error.message ? error.message : "The canonical plan could not be read."}`;
   }
 }
 
 async function savePlan() {
   if (!state.run) return;
+  if (!state.plan) {
+    toast("Open the canonical plan before saving; no document hash is known.");
+    return;
+  }
+  const runId = state.run.id;
+  const snapshot = state.plan;
   const value = document.getElementById("plan-editor").value;
-  const path = `${state.run.project_root}/plan.md`;
   try {
-    await gateway("files.save", {
+    const response = await gateway("files.save", {
       kind: "plan",
-      path,
+      path: snapshot.observed.path,
       text: value,
-      expected_document_sha256: "0".repeat(64),
-    }, { runId: state.run.id, revision: state.revision });
-    toast("Plan saved; approval must be renewed if approved inputs changed.");
+      expected_document_sha256: snapshot.observed.sha256,
+    }, { runId, revision: state.revision });
+    if (!state.run || state.run.id !== runId) return;
+    state.plan = {
+      ...snapshot,
+      observed: response.result.document,
+      text: value,
+      html: await postMarkdown(value),
+    };
+    if (!state.run || state.run.id !== runId) return;
+    renderPlanObservation();
+    document.getElementById("plan-editor").hidden = true;
+    document.getElementById("plan-save").hidden = true;
+    toast("Plan saved. Approval must be renewed if approved inputs changed.");
   } catch (error) {
-    showPopup(error);
+    if (!state.run || state.run.id !== runId) return;
+    const code = error && error.error ? error.error.code : "error";
+    const message = error && error.message ? error.message : "The plan could not be saved.";
+    document.getElementById("plan-message").hidden = false;
+    document.getElementById("plan-message").textContent = `${code}: ${message}`;
+    toast(`Plan not saved: ${code}.`);
   }
 }
 
@@ -1282,19 +1688,35 @@ function bind() {
   document.getElementById("start-planning").addEventListener("click", startPlanning);
   document.getElementById("refresh-toggle").addEventListener("click", toggleRefresh);
   document.getElementById("return-current").addEventListener("click", () => {
-    if (state.status) state.selectedNodeId = state.status.current_node_id;
+    if (!state.status) return;
+    state.outputRequestToken += 1;
+    state.outputViewer = null;
+    document.getElementById("node-output-viewer").hidden = true;
+    state.selectedNodeId = state.status.current_node_id;
     state.pinnedNode = null;
-    if (state.status) renderTimeline(state.status);
+    renderTimeline(state.status);
+    // This explicit navigation action is the only automatic way the timeline
+    // moves the viewport to the current node.
+    scrollCurrentIntoView();
   });
   document.getElementById("chat-send").addEventListener("click", sendChat);
   document.getElementById("chat-save").addEventListener("click", saveAnswer);
   document.getElementById("approval-button").addEventListener("click", approvalStep);
-  document.getElementById("show-plan").addEventListener("click", showPlan);
+  document.getElementById("plan-action").addEventListener("click", showPlan);
+  document.getElementById("plan-close").addEventListener("click", () => {
+    document.getElementById("plan-panel").hidden = true;
+    state.plan = null;
+  });
   document.getElementById("plan-edit").addEventListener("click", () => {
     document.getElementById("plan-editor").hidden = false;
     document.getElementById("plan-save").hidden = false;
   });
   document.getElementById("plan-save").addEventListener("click", savePlan);
+  document.getElementById("node-output-close").addEventListener("click", () => {
+    state.outputRequestToken += 1;
+    state.outputViewer = null;
+    document.getElementById("node-output-viewer").hidden = true;
+  });
   document.getElementById("settings-button").addEventListener("click", openSettings);
   document.getElementById("status-toggle").addEventListener("click", () => {
     const panel = document.getElementById("status-panel");
@@ -1373,6 +1795,10 @@ window.__orchTest = {
     return describeElapsed(node, state.clock());
   },
   slugFromRequirement,
+  extractTransportText,
+  compactPreviewText,
+  showPlan,
+  savePlan,
 };
 
 boot();
