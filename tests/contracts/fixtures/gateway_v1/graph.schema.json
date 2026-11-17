@@ -241,6 +241,64 @@
       "title": "GatewayRun",
       "type": "object"
     },
+    "GatewayWatchRow": {
+      "additionalProperties": false,
+      "description": "One literal watch table row captured at a single observation.\n\n``cells`` follow ``WATCH_SNAPSHOT_COLUMNS`` exactly. The output cell is the\ncomplete permitted watch output for that row before the interface applies\nits five-line preview; browsers never parse terminal markup or wrapped\nconsole text.",
+      "properties": {
+        "attempt_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attempt Id"
+        },
+        "cells": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cells",
+          "type": "array"
+        },
+        "logical_id": {
+          "minLength": 1,
+          "title": "Logical Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "logical_id",
+        "cells"
+      ],
+      "title": "GatewayWatchRow",
+      "type": "object"
+    },
+    "GatewayWatchSnapshot": {
+      "additionalProperties": false,
+      "description": "Structured watch table for one status observation.\n\nAbsent on legacy status records. A present snapshot always carries the\ndeclared columns, and every row identity is unique by logical id and\nattempt. ``watch_text`` remains the ordinary complete console rendering\nand is not derived from this table.",
+      "properties": {
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Columns",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/GatewayWatchRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "title": "GatewayWatchSnapshot",
+      "type": "object"
+    },
     "Ref": {
       "additionalProperties": false,
       "properties": {
@@ -313,6 +371,17 @@
     },
     "run": {
       "$ref": "#/$defs/GatewayRun"
+    },
+    "watch_snapshot": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GatewayWatchSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "watch_text": {
       "default": "",

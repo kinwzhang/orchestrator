@@ -763,6 +763,54 @@ class RepairOutcome(StrictModel):
     recorded_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
+class SystemCheckOutcome(StrictModel):
+    """One attempt-bound deterministic system-check result.
+
+    These records never stand in for reviewer findings. Only a check of an
+    actual dispatched repair may be recorded, and its operation identity ties
+    the result to the exact run, issue, assignment, repair ordinal and attempt.
+    """
+
+    operation_id: str = Field(min_length=1)
+    run_id: str = Field(min_length=1)
+    cycle: int = Field(ge=1)
+    worker: str = Field(min_length=1)
+    attempt_id: str = Field(min_length=1)
+    issue_id: str = Field(min_length=1)
+    assignment_id: str = Field(min_length=1)
+    repair_ordinal: int = Field(ge=1)
+    result: Literal["successful", "unsuccessful"]
+    charged_failed_repair: bool = False
+    evidence: list[str] = Field(min_length=1)
+    recorded_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+    @field_validator("evidence")
+    @classmethod
+    def evidence_is_non_empty(cls, value):
+        if any(not isinstance(item, str) or not item.strip() for item in value):
+            raise ValueError("system check evidence entries must be non-empty strings")
+        return value
+
+    @field_validator("recorded_at")
+    @classmethod
+    def recorded_at_utc(cls, value):
+        return _utc_timestamp(value)
+
+    @model_validator(mode="after")
+    def identity_and_result_consistent(self):
+        expected = ":".join((
+            "system-check", self.run_id, self.issue_id, self.assignment_id,
+            str(self.repair_ordinal), self.attempt_id,
+        ))
+        if self.operation_id != expected:
+            raise ValueError(
+                "system check operation_id does not match its run, issue, "
+                "assignment, repair ordinal and attempt identity")
+        if self.result == "successful" and self.charged_failed_repair:
+            raise ValueError("a successful system check cannot charge a failed repair")
+        return self
+
+
 class AssignmentState(StrictModel):
     # Stable assignment identity; ``None`` is a version-one record whose
     # identity must be established by explicit migration before attribution.
@@ -783,9 +831,32 @@ class AssignmentState(StrictModel):
     # Separately retained actual outcomes. Counters remain the routing fast
     # path; this history proves the exact attribution when a review is replayed.
     outcomes: list[RepairOutcome] = Field(default_factory=list)
+    # Deterministic system-check results bound to actual repair attempts.
+    # Absent legacy data loads as an empty list; historical outcomes are never
+    # synthesized to make counters look explained.
+    system_check_outcomes: list[SystemCheckOutcome] = Field(default_factory=list)
     started_at: str | None = None
     closed_at: str | None = None
     reason: str | None = None
+
+    @model_validator(mode="after")
+    def system_check_records_are_consistent(self):
+        operation_ids = [outcome.operation_id for outcome in self.system_check_outcomes]
+        if len(set(operation_ids)) != len(operation_ids):
+            raise ValueError("system check outcomes repeat an operation identity")
+        charged_by_review = set(self.failed_repair_ordinals or [])
+        for outcome in self.system_check_outcomes:
+            if outcome.assignment_id != self.assignment_id and self.assignment_id is not None:
+                raise ValueError(
+                    "system check outcome belongs to a different assignment")
+            if outcome.repair_ordinal > self.repairs:
+                raise ValueError(
+                    "system check outcome claims a repair ordinal that was never dispatched")
+            if outcome.charged_failed_repair and outcome.repair_ordinal in charged_by_review:
+                raise ValueError(
+                    "system check outcome and review outcome both charge the same "
+                    "failed repair ordinal")
+        return self
 
 
 class LifecycleTransition(StrictModel):
@@ -1346,6 +1417,7 @@ def assess_repair_outcome(issue: IssueState, identity: str,
         _record_outcome(issue, assignment, charge, provenance)
         return charge
     if issue.status in ("resolved", "finished") and assignment.assessed_repairs == ordinal:
+        _refuse_system_check_double_charge(identity, assignment, ordinal)
         assignment.failed_repairs += 1
         assignment.failed_repair_ordinals.append(ordinal)
         charge = RepairOutcomeCharge(
@@ -1359,6 +1431,7 @@ def assess_repair_outcome(issue: IssueState, identity: str,
         _record_outcome(issue, assignment, charge, provenance)
         return charge
     if assignment.assessed_repairs is None or ordinal > assignment.assessed_repairs:
+        _refuse_system_check_double_charge(identity, assignment, ordinal)
         assignment.assessed_repairs = ordinal
         assignment.failed_repairs += 1
         assignment.failed_repair_ordinals.append(ordinal)
@@ -1411,6 +1484,72 @@ def _record_outcome(issue: IssueState, assignment: AssignmentState,
     )
     assignment.outcomes.append(outcome)
     return outcome
+
+
+def _refuse_system_check_double_charge(identity: str, assignment: AssignmentState,
+                                       ordinal: int) -> None:
+    """Refuse a review failure charge already recorded by a system check."""
+    for outcome in assignment.system_check_outcomes:
+        if outcome.charged_failed_repair and outcome.repair_ordinal == ordinal:
+            raise EvidenceConflictError(
+                f"Issue {identity}: failed repair ordinal {ordinal} is already "
+                "charged by a deterministic system check outcome")
+
+
+def system_check_failed_ordinals(assignment: AssignmentState) -> set[int]:
+    """Ordinals a retained system-check outcome already charged as failed."""
+    return {outcome.repair_ordinal for outcome in assignment.system_check_outcomes
+            if outcome.charged_failed_repair}
+
+
+def record_system_check_outcome(issue: IssueState,
+                                outcome: SystemCheckOutcome) -> bool:
+    """Append one attempt-bound system-check result idempotently.
+
+    Returns ``True`` when a new record was retained and ``False`` for an
+    identical replay. A reused operation identity with different evidence, an
+    ordinal that was never dispatched, or an ordinal already charged by a
+    review outcome raises before any mutation. Historical records are never
+    synthesized and counters are never incremented here.
+    """
+    assignments = [assignment for assignment in issue.assignments
+                   if (assignment.assignment_id or "") == outcome.assignment_id]
+    if outcome.issue_id != issue.id:
+        raise ContractError(
+            f"Issue {issue.id}: system check outcome names a different issue "
+            f"{outcome.issue_id!r}")
+    if outcome.worker != issue.worker:
+        raise ContractError(
+            f"Issue {issue.id}: system check outcome names a different worker "
+            f"{outcome.worker!r}")
+    if len(assignments) != 1:
+        raise ContractError(
+            f"Issue {issue.id}: system check outcome names unknown or ambiguous "
+            f"assignment {outcome.assignment_id!r}")
+    assignment = assignments[0]
+    if outcome.repair_ordinal > assignment.repairs:
+        raise ContractError(
+            f"Issue {issue.id}: system check outcome claims repair ordinal "
+            f"{outcome.repair_ordinal} but only {assignment.repairs} repairs were dispatched")
+    if outcome.charged_failed_repair and outcome.repair_ordinal in set(
+            assignment.failed_repair_ordinals or []):
+        raise EvidenceConflictError(
+            f"Issue {issue.id}: failed repair ordinal {outcome.repair_ordinal} is "
+            "already charged by a review outcome")
+    incoming = outcome.model_dump(mode="json")
+    incoming.pop("recorded_at")
+    for existing in assignment.system_check_outcomes:
+        if existing.operation_id != outcome.operation_id:
+            continue
+        retained = existing.model_dump(mode="json")
+        retained.pop("recorded_at")
+        if retained != incoming:
+            raise EvidenceConflictError(
+                f"Issue {issue.id}: system check operation {outcome.operation_id!r} "
+                "was already recorded with different evidence")
+        return False
+    assignment.system_check_outcomes.append(outcome)
+    return True
 
 
 ApplicationEntryState = Literal["not_applied", "applied"]
@@ -2822,6 +2961,75 @@ def _validate_causal_graph(nodes: Sequence[GatewayNode],
         raise ValueError("predecessor_ids must not contain a directed cycle")
 
 
+WATCH_SNAPSHOT_COLUMNS: tuple[str, ...] = (
+    "Agent",
+    "Status",
+    "Attempt",
+    "Provider",
+    "Model",
+    "Elapsed",
+    "Last activity (local)",
+    "Checks",
+    "Output",
+)
+
+
+class GatewayWatchRow(StrictModel):
+    """One literal watch table row captured at a single observation.
+
+    ``cells`` follow ``WATCH_SNAPSHOT_COLUMNS`` exactly. The output cell is the
+    complete permitted watch output for that row before the interface applies
+    its five-line preview; browsers never parse terminal markup or wrapped
+    console text.
+    """
+
+    logical_id: str = Field(min_length=1)
+    attempt_id: str | None = None
+    cells: list[str]
+
+    @field_validator("cells")
+    @classmethod
+    def exact_literal_cells(cls, value):
+        if len(value) != len(WATCH_SNAPSHOT_COLUMNS):
+            raise ValueError(
+                "watch row must contain exactly "
+                f"{len(WATCH_SNAPSHOT_COLUMNS)} cells in the declared column order")
+        return value
+
+
+class GatewayWatchSnapshot(StrictModel):
+    """Structured watch table for one status observation.
+
+    Absent on legacy status records. A present snapshot always carries the
+    declared columns, and every row identity is unique by logical id and
+    attempt. ``watch_text`` remains the ordinary complete console rendering
+    and is not derived from this table.
+    """
+
+    columns: list[str] = Field(
+        default_factory=lambda: list(WATCH_SNAPSHOT_COLUMNS))
+    rows: list[GatewayWatchRow] = Field(default_factory=list)
+
+    @field_validator("columns")
+    @classmethod
+    def declared_columns_only(cls, value):
+        if tuple(value) != WATCH_SNAPSHOT_COLUMNS:
+            raise ValueError(
+                "watch snapshot columns must equal the declared watch columns in order")
+        return value
+
+    @model_validator(mode="after")
+    def rows_are_unique(self):
+        seen = set()
+        for row in self.rows:
+            key = (row.logical_id, row.attempt_id)
+            if key in seen:
+                raise ValueError(
+                    f"watch snapshot repeats row identity {row.logical_id!r}")
+            seen.add(key)
+        return self
+
+
 class GatewayStatus(StrictModel):
     run: GatewayRun
     actions: list[GatewayAction] = Field(default_factory=list)
@@ -2831,6 +3039,10 @@ class GatewayStatus(StrictModel):
     planner_sessions: list[dict] = Field(default_factory=list)
     agent_activity: list[dict] = Field(default_factory=list)
     watch_text: str = ""
+    # Optional additive watch table; ``None`` means the observation predates
+    # this field and the interface must label the table unavailable rather than
+    # reconstructing rows from console text.
+    watch_snapshot: GatewayWatchSnapshot | None = None
 
     @model_validator(mode="after")
     def causal_graph_is_valid(self):

@@ -83,3 +83,30 @@ The reworked candidate must pass full checks and both independent reviews before
 operator retests it. Human acceptance is still pending and is not claimed here.
 
 
+
+## R4 contract foundations (20261116)
+
+The operator's second human-test pass recorded a not-passed result. This section
+records only verified shared-record and fixture foundations delivered by the
+contracts workstream; it does not check the R3 rework items above, does not claim
+the interface, workflow or audit repairs, and does not claim human acceptance.
+
+- The status record gained an optional structured watch table using the exact watch
+  columns and nine literal cells per row, with complete captured output before the
+  interface's five-line preview. Legacy records without the table keep their
+  ordinary watch text and an explicitly unavailable table state; no rows are
+  reconstructed from console text.
+- Shared golden snapshots cover zero, exactly five and more than five output lines,
+  plus a null attempt identity, and are exposed to consumers through one role-named
+  fixture. The fake command serves the same rows.
+- System checks gained a separate attempt-bound outcome record with a derived
+  operation identity, explicit UTC time, evidence, result and failed-repair charge.
+  A successful check cannot charge failure; identical replay is idempotent,
+  conflicting reuse is refused, an undispatched ordinal is refused, and a review
+  outcome and a system-check outcome cannot charge the same failed repair ordinal.
+- Legacy assignments load with no system-check outcomes and no synthesized
+  historical backfill.
+
+The real watch producer, browser table and overlay, reviewer completion projection,
+live system-check writers, historical audit classification and all human retest
+evidence remain other workstreams. Human acceptance is still pending.

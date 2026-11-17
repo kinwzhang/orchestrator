@@ -200,6 +200,42 @@ a reopened stage, and a legacy snapshot with no edge field. They are inputs for 
 interface and workflow workstreams; this workstream does not render the graph, project
 workflow events into it, or add a second status authority.
 
+## Structured watch snapshot and system-check outcomes
+
+The status record can carry an optional structured watch table alongside its
+ordinary console text. When present, the table uses the same fixed column set as
+the command-line watch: agent, status, attempt, provider, model, elapsed time, last
+system-local activity, checks and output. Each row keeps its logical agent identity
+and, when one exists, its attempt identity. Every row has exactly those nine text
+cells in that order, and the table refuses a wrong column set, a short or padded
+row, a repeated row identity or an unknown field.
+
+The output cell is the complete permitted watch output for that observation, kept
+as literal text. It is not expected to be reconstructed from terminal colours,
+wrapped table borders or console layout. The interface applies its five-line preview
+and truncation marker, while the command line keeps the full output. The ordinary
+watch text remains a separate complete console rendering. An older status record
+without the structured table keeps its watch text and is shown as having an
+unavailable structured table rather than pretending that rows were recovered.
+
+System checks now have their own outcome record instead of reusing reviewer fields.
+Each record names the run, cycle, worker, attempt, issue, assignment, repair ordinal,
+result, whether it charges a failed repair, its supporting evidence and an explicit
+UTC recording time. The record's operation identity is derived from those run,
+issue, assignment, ordinal and attempt parts; a mismatched identity is refused. Only
+a repair that was actually dispatched can be reported. A successful check can never
+charge a failed repair.
+
+The records are strictly separated from review outcomes. Repeating identical
+evidence is idempotent and adds nothing; reusing an operation identity with different
+evidence is refused. A failed repair ordinal cannot be charged by both a system check
+and a review outcome, and a record cannot claim an ordinal that was never dispatched.
+Historical counters, outcomes and lineage are never reset, zeroed or backfilled, and
+missing or conflicting evidence remains classified as inconclusive rather than
+being turned into a zero expectation. These are record and validation guarantees;
+the workflow that writes current outcomes and the audit that classifies history are
+separate workstreams.
+
 ## Packaging policy
 
 The browser work uses only the standard library for its local server and plain
@@ -219,9 +255,11 @@ their actual outcomes are recorded in the worker handover.
 
 The browser interface, conversation broker, workflow authority, archival execution
 and cleanup execution are separate workstreams. This guide does not claim they are
-implemented or accepted here. Human testing feedback for the round-three candidate
-has been recorded verbatim in the designated product record, and its overall result
-was not passed; human acceptance remains pending and is not claimed here. Native
-Windows execution was not available in this environment, so no Windows verification
-is claimed. Native desktop file-picker and browser behavior remain host-level
-acceptance evidence for a later stage.
+implemented or accepted here. Human testing feedback for both round-three candidates
+has been recorded verbatim in the designated product record; both overall results
+were not passed. The second record includes the operator's timeline screenshot
+reference, retained externally because this workstream's exact write scope does not
+include a product image asset. Human acceptance remains pending and is not claimed
+here. Native Windows execution was not available in this environment, so no Windows
+verification is claimed. Native desktop file-picker and browser behavior remain
+host-level acceptance evidence for a later stage.
