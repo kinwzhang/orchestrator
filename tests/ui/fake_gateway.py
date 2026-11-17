@@ -65,6 +65,76 @@ def _write_feedback_state(data_dir: Path, value: dict) -> None:
         json.dumps(value, ensure_ascii=False), encoding="utf-8")
 
 
+def _feedback_history(data_dir: Path) -> dict:
+    """Durable version history for the fake canonical feedback document.
+
+    The fake mirrors the production recovery contract: an external edit changes
+    the canonical bytes without creating a version, the last saved version stays
+    addressable, and only matching bytes expose a saved answer.
+    """
+    state = _read_feedback_state(data_dir)
+    if not state:
+        return {"context": None, "current_text": "", "current_hash": None,
+                "versions": [], "external_base": [], "saves": 0,
+                "external_applied": False}
+    if "versions" not in state:
+        versions = []
+        if state.get("hash"):
+            versions.append({
+                "version": int(state.get("version") or 1),
+                "text": state.get("text", ""),
+                "hash": state.get("hash"),
+                "delivery": state.get("delivery", "saved"),
+                "conversation_id": None,
+            })
+        state = {
+            "context": state.get("context"),
+            "current_text": state.get("text", ""),
+            "current_hash": state.get("hash"),
+            "versions": versions,
+            "external_base": [],
+            "saves": 0,
+            "external_applied": False,
+        }
+    state.setdefault("external_base", [])
+    state.setdefault("saves", 0)
+    state.setdefault("external_applied", False)
+    return state
+
+
+def _maybe_external_edit(state: dict, data_dir: Path) -> dict:
+    text = os.environ.get("ORCH_FAKE_FEEDBACK_EXTERNAL_EDIT")
+    if text is None:
+        return state
+    threshold = int(os.environ.get("ORCH_FAKE_FEEDBACK_EXTERNAL_EDIT_AFTER_SAVE") or "0")
+    if state.get("saves", 0) < threshold or state.get("external_applied"):
+        return state
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    state["external_base"].append({
+        "text": state.get("current_text", ""),
+        "hash": state.get("current_hash"),
+    })
+    state["current_text"] = text
+    state["current_hash"] = digest
+    state["external_applied"] = True
+    _write_feedback_state(data_dir, state)
+    return state
+
+
+def _feedback_answer_from(state: dict, version: dict, cases: dict) -> dict:
+    answer = json.loads(json.dumps(cases["feedback_get_success"]["response"]
+                                   ["result"]["answer"]))
+    answer["answer_version"] = version["version"]
+    answer["raw_response"] = version["text"]
+    answer["document"] = {"path": FEEDBACK_DOCUMENT_PATH, "sha256": version["hash"]}
+    answer["delivery"] = {
+        "conversation_id": version.get("conversation_id"),
+        "id": answer["delivery"]["id"],
+        "state": version.get("delivery", "saved"),
+    }
+    return answer
+
+
 def _feedback_case(cases: dict, role: str, prefix: str) -> dict:
     if role:
         case_id = role if role.startswith((prefix, "feedback_")) else f"{prefix}{role}"
@@ -83,26 +153,36 @@ def _feedback_get_response(cases: dict, request: dict, data_dir: Path) -> dict:
     role = os.environ.get("ORCH_FAKE_FEEDBACK_GET_CASE")
     chosen = _feedback_case(cases, role, "feedback_get_") if role else None
     if chosen is not None:
-        golden = chosen
-        if golden["response"].get("result"):
-            golden["response"]["result"]["context"] = context
+        if chosen["response"].get("result"):
+            chosen["response"]["result"]["context"] = context
+        return chosen
+    state = _maybe_external_edit(_feedback_history(data_dir), data_dir)
+    if not state["versions"] and state["current_hash"] is None:
+        # No durable fake history yet: serve the shared canonical golden so the
+        # fixture-supplied gate and document agree.
+        golden = json.loads(json.dumps(cases["feedback_get_success"]))
+        golden["response"]["result"]["context"] = context
+        if os.environ.get("ORCH_FAKE_FEEDBACK_GET_DROP_VERSION"):
+            golden["response"]["result"].pop("latest_answer_version", None)
+            golden["response"]["result"]["answer"] = None
         return golden
-    stored = _read_feedback_state(data_dir)
     golden = json.loads(json.dumps(cases["feedback_get_success"]))
     result = golden["response"]["result"]
     result["context"] = context
-    if stored:
-        result["text"] = stored["text"]
-        result["document"] = {"path": stored["path"], "sha256": stored["hash"]}
-        answer = result["answer"]
-        answer["answer_version"] = stored["version"]
-        answer["raw_response"] = stored["text"]
-        answer["document"] = {"path": stored["path"], "sha256": stored["hash"]}
-        answer["delivery"] = {
-            "conversation_id": None,
-            "id": answer["delivery"]["id"],
-            "state": stored.get("delivery", "saved"),
-        }
+    result["text"] = state["current_text"]
+    result["document"] = (
+        {"path": FEEDBACK_DOCUMENT_PATH, "sha256": state["current_hash"]}
+        if state["current_hash"] else None)
+    versions = state["versions"]
+    result["latest_answer_version"] = versions[-1]["version"] if versions else None
+    matching = next(
+        (version for version in reversed(versions)
+         if version["hash"] == state["current_hash"]), None)
+    result["answer"] = (
+        _feedback_answer_from(state, matching, cases) if matching else None)
+    if os.environ.get("ORCH_FAKE_FEEDBACK_GET_DROP_VERSION"):
+        result.pop("latest_answer_version", None)
+        result["answer"] = None
     return golden
 
 
@@ -115,14 +195,38 @@ def _feedback_save_response(cases: dict, request: dict, data_dir: Path) -> dict:
     params = request.get("params") or {}
     text = str(params.get("text", ""))
     prior = params.get("prior_answer_version")
+    expected = params.get("expected_document_sha256")
+    state = _feedback_history(data_dir)
+    versions = state["versions"]
+    if not versions and expected and expected != "0" * 64:
+        # A fixture-supplied canonical document was not written by this fake;
+        # seed the base version the caller observed so versioned recovery can be
+        # exercised without inventing a corpus.
+        base_version = int(prior) if prior else 1
+        versions.append({
+            "version": base_version,
+            "text": "",
+            "hash": expected,
+            "delivery": "saved",
+            "conversation_id": None,
+        })
+        state["versions"] = versions
+        state["current_text"] = ""
+        state["current_hash"] = expected
+    latest = versions[-1]["version"] if versions else None
+    if expected != state["current_hash"] and not (
+            state["current_hash"] is None and expected == "0" * 64):
+        return json.loads(json.dumps(cases["error_stale_document"]))
+    if prior != latest:
+        return json.loads(json.dumps(cases["error_stale_revision"]))
     case_id = "feedback_save_first_version" if prior is None else "feedback_save_correction"
     golden = json.loads(json.dumps(cases[case_id]))
     result = golden["response"]["result"]
     result["context"] = params.get("context")
-    version = (int(prior) if prior else 0) + 1
+    version_number = (int(prior) if prior else 0) + 1
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     answer = result["answer"]
-    answer["answer_version"] = version
+    answer["answer_version"] = version_number
     answer["raw_response"] = text
     answer["document"] = {"path": FEEDBACK_DOCUMENT_PATH, "sha256": digest}
     answer["delivery"] = {
@@ -130,14 +234,20 @@ def _feedback_save_response(cases: dict, request: dict, data_dir: Path) -> dict:
         "id": answer["delivery"]["id"],
         "state": "saved",
     }
-    _write_feedback_state(data_dir, {
-        "context": params.get("context"),
+    versions.append({
+        "version": version_number,
         "text": text,
-        "version": version,
         "hash": digest,
-        "path": FEEDBACK_DOCUMENT_PATH,
         "delivery": "saved",
+        "conversation_id": None,
     })
+    state["versions"] = versions
+    state["context"] = params.get("context")
+    state["current_text"] = text
+    state["current_hash"] = digest
+    state["saves"] = int(state.get("saves", 0)) + 1
+    _write_feedback_state(data_dir, state)
+    _maybe_external_edit(state, data_dir)
     return golden
 
 
@@ -154,22 +264,24 @@ def _feedback_submit_response(cases: dict, request: dict, data_dir: Path) -> dic
     result = golden["response"]["result"]
     params = request.get("params") or {}
     result["context"] = params.get("context")
-    stored = _read_feedback_state(data_dir) or {}
-    version = int(params.get("answer_version") or 1)
-    text = stored.get("text", result["answer"]["raw_response"])
-    digest = stored.get("hash", result["answer"]["document"]["sha256"])
+    state = _feedback_history(data_dir)
+    wanted = int(params.get("answer_version") or 1)
+    version = next(
+        (item for item in state["versions"] if item["version"] == wanted), None)
+    if version is None:
+        return json.loads(json.dumps(cases["error_stale_revision"]))
+    version["delivery"] = "submitted"
+    version["conversation_id"] = result["conversation"]["id"]
+    _write_feedback_state(data_dir, state)
     answer = result["answer"]
-    answer["answer_version"] = version
-    answer["raw_response"] = text
-    answer["document"] = {"path": FEEDBACK_DOCUMENT_PATH, "sha256": digest}
+    answer["answer_version"] = version["version"]
+    answer["raw_response"] = version["text"]
+    answer["document"] = {"path": FEEDBACK_DOCUMENT_PATH, "sha256": version["hash"]}
     answer["delivery"] = {
         "conversation_id": result["conversation"]["id"],
         "id": answer["delivery"]["id"],
         "state": "submitted",
     }
-    if stored:
-        stored["delivery"] = "submitted"
-        _write_feedback_state(data_dir, stored)
     return golden
 
 

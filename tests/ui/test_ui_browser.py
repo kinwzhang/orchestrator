@@ -33,7 +33,8 @@ def chrome_executable() -> str | None:
 def prepare_environment(monkeypatch, *, fail_operation=None, status_case=None,
                         requirement_path=None, extra_slugs=None,
                         fail_once=None, status_file=None,
-                        mutate_on_refresh=False):
+                        mutate_on_refresh=False, external_edit=None,
+                        external_after_save=None, drop_feedback_version=False):
     if fail_operation:
         monkeypatch.setenv("ORCH_FAKE_FAIL_OPERATION", fail_operation)
     else:
@@ -63,6 +64,18 @@ def prepare_environment(monkeypatch, *, fail_operation=None, status_case=None,
         monkeypatch.setenv("ORCH_FAKE_WATCH_MUTATE_ON_REFRESH", "1")
     else:
         monkeypatch.delenv("ORCH_FAKE_WATCH_MUTATE_ON_REFRESH", raising=False)
+    if external_edit is not None:
+        monkeypatch.setenv("ORCH_FAKE_FEEDBACK_EXTERNAL_EDIT", external_edit)
+        monkeypatch.setenv("ORCH_FAKE_FEEDBACK_EXTERNAL_EDIT_AFTER_SAVE",
+                           str(external_after_save or 0))
+    else:
+        monkeypatch.delenv("ORCH_FAKE_FEEDBACK_EXTERNAL_EDIT", raising=False)
+        monkeypatch.delenv("ORCH_FAKE_FEEDBACK_EXTERNAL_EDIT_AFTER_SAVE",
+                           raising=False)
+    if drop_feedback_version:
+        monkeypatch.setenv("ORCH_FAKE_FEEDBACK_GET_DROP_VERSION", "1")
+    else:
+        monkeypatch.delenv("ORCH_FAKE_FEEDBACK_GET_DROP_VERSION", raising=False)
 
 
 def run_scenario(harness, scenario: str, tmp_path: Path, monkeypatch,
@@ -70,7 +83,10 @@ def run_scenario(harness, scenario: str, tmp_path: Path, monkeypatch,
                  requirement_path: str | None = None,
                  extra_slugs: str | None = None, fail_once: str | None = None,
                  status_file: Path | None = None,
-                 mutate_on_refresh: bool = False) -> dict:
+                 mutate_on_refresh: bool = False,
+                 external_edit: str | None = None,
+                 external_after_save: int | None = None,
+                 drop_feedback_version: bool = False) -> dict:
     chrome = chrome_executable()
     if chrome is None:
         pytest.skip("Chrome/Chromium headless prerequisite is not installed")
@@ -78,7 +94,9 @@ def run_scenario(harness, scenario: str, tmp_path: Path, monkeypatch,
         monkeypatch, fail_operation=fail_operation, status_case=status_case,
         requirement_path=requirement_path, extra_slugs=extra_slugs,
         fail_once=fail_once, status_file=status_file,
-        mutate_on_refresh=mutate_on_refresh)
+        mutate_on_refresh=mutate_on_refresh, external_edit=external_edit,
+        external_after_save=external_after_save,
+        drop_feedback_version=drop_feedback_version)
     user_data = tmp_path / f"chrome-{scenario}"
     user_data.mkdir()
     url = f"{harness.base_url}/harness/runtime.html?scenario={scenario}"
@@ -310,6 +328,30 @@ def dense_result(gateway_v1_graph_cases) -> dict:
             "stage-plan", "stage-review"), attempt="long-review"),
     ]
     result["current_node_id"] = "attempt-review-long"
+    return result
+
+
+def review_merge_result(gateway_v1_graph_cases) -> dict:
+    """The actual reported local shape: upstream stage, REVIEW, two parallel
+    reviewers, MERGE, the current NOTIFY and the recorded investigator branch."""
+    result = _plain(gateway_v1_graph_cases["fork_join"]["response"]["result"])
+    result["nodes"] = [
+        _node("stage-upstream", "WORK", preds=(), kind="stage", attempt="a1",
+              visit="v-upstream"),
+        _node("stage-review", "REVIEW", preds=("stage-upstream",), kind="stage",
+              attempt="r1", visit="v-review"),
+        _node("attempt-code", "REVIEW", preds=("stage-review",), attempt="code",
+              visit="v-code"),
+        _node("attempt-docs", "REVIEW", preds=("stage-review",), attempt="docs",
+              visit="v-docs"),
+        _node("attempt-investigate", "REVIEW", preds=("stage-review",),
+              attempt="investigate", state="failed", visit="v-investigate"),
+        _node("stage-merge", "MERGE", preds=("attempt-code", "attempt-docs"),
+              kind="stage", attempt="m1", visit="v-merge"),
+        _node("stage-notify", "NOTIFY", preds=("stage-merge",), kind="stage",
+              attempt="n1", visit="v-notify", state="complete"),
+    ]
+    result["current_node_id"] = "stage-notify"
     return result
 
 
@@ -1020,3 +1062,95 @@ def test_delayed_feedback_reply_cannot_replace_another_development(
                            status_file=status_file, extra_slugs="second-development")
     names = {item["name"] for item in payload["results"] if item["ok"]}
     assert "late feedback reply for the previous development cannot replace the new editor" in names
+
+
+def test_review_merge_routing_is_direct_and_locally_traceable(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    status_file = write_status(
+        tmp_path, "review-merge", review_merge_result(gateway_v1_graph_cases))
+    payload = run_scenario(ui_server, "routing_review_merge", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "aligned upstream to REVIEW takes one direct segment",
+        "clear aligned neighbor ports take one straight downward segment",
+        "local offsets route in-gap with at most two bends",
+        "REVIEW forks to both reviewers with local in-gap routes",
+        "two reviewer inputs reach MERGE on distinct arrival arrows",
+        "MERGE inputs stay short and locally traceable",
+        "MERGE to NOTIFY avoids a left gutter U-turn",
+        "clear local paths never travel through a gutter",
+        "recorded investigator branch remains attached",
+        "routed bounds stay inside the scrollable canvas",
+        "edge tracing emphasises its source and target",
+        "edge tracing never recenters the timeline",
+        "edge tracing releases its emphasis",
+        "orthogonal route segments connect end to end",
+        "no routed segment passes through a node body",
+    ):
+        assert expected in names
+
+
+def test_external_edit_recovery_refreshes_hash_version_and_send(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback-recovery", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(
+        ui_server, "feedback_recovery", tmp_path, monkeypatch,
+        status_file=status_file,
+        external_edit="# Testing feedback\n\nexternal edit one\n\nexternal edit two\n",
+        external_after_save=1)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "recovery starts from the canonical saved version",
+        "initial save records version two",
+        "reload refreshes the hash even when no answer matches",
+        "reload keeps the latest saved version independent of the hash",
+        "external canonical text is shown without a false saved answer",
+        "reload does not create a saved version",
+        "save after recovery uses the refreshed hash and prior version",
+        "save after recovery does not claim submission or acceptance",
+        "Send after recovery submits the exact new version once",
+        "recovery actions never approve or advance the workflow",
+    ):
+        assert expected in names
+    operations = [item["operation"] for item in ui_server.request_log()]
+    assert "workflow.action" not in operations
+    assert "conversation.finish_planning" not in operations
+
+
+def test_external_edit_keeps_dirty_draft_with_explicit_choice(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback-conflict", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(
+        ui_server, "feedback_external_conflict", tmp_path, monkeypatch,
+        status_file=status_file,
+        external_edit="# Testing feedback\n\nexternal bytes while drafting\n",
+        external_after_save=1)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "external bytes are observed without a matching answer",
+        "reload retains a dirty draft instead of overwriting it",
+        "external divergence offers an explicit keep or replace choice",
+        "keeping the draft closes the conflict without discarding text",
+        "replacing with canonical preserves recoverable draft history",
+        "the replaced draft can be restored against the new base",
+        "conflict handling never saves or approves automatically",
+    ):
+        assert expected in names
+
+
+def test_legacy_feedback_metadata_blocks_null_version_retry(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback-legacy", gateway_v1_feedback_cases, "status_legacy")
+    payload = run_scenario(
+        ui_server, "feedback_legacy_metadata", tmp_path, monkeypatch,
+        status_file=status_file, drop_feedback_version=True)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "legacy metadata is reported as unknown, not version zero" in names
+    assert "legacy unknown version blocks a null-version retry" in names
+    assert "no save is attempted for unknown legacy metadata" in names
+    assert "feedback.save" not in [item["operation"]
+                                   for item in ui_server.request_log()]

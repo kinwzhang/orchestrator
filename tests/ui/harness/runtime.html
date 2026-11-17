@@ -94,6 +94,10 @@
       let ends = true;
       let marker = true;
       let clear = true;
+      let connected = true;
+      let orthogonal = true;
+      let directOk = true;
+      let localOk = true;
       const inside = (box, x, y) => x > box.left + 1 && x < box.left + box.width - 1
         && y > box.top + 1 && y < box.top + box.height - 1;
       for (const edge of routing.edges) {
@@ -102,18 +106,52 @@
         if (Math.abs(edge.start.y - (source.top + source.height)) > 1) starts = false;
         if (Math.abs(edge.end.y - (target.top - 4)) > 1) ends = false;
         if (edge.marker !== "url(#timeline-arrow)") marker = false;
-        for (const box of Object.values(routing.boxes)) {
-          for (const span of edge.horizontal) {
-            const low = Math.min(span.x1, span.x2);
-            const high = Math.max(span.x1, span.x2);
-            for (let x = low + 2; x < high - 2; x += 7) {
-              if (inside(box, x, span.y)) clear = false;
+        if (!edge.segments.length) connected = false;
+        let cursor = null;
+        for (const segment of edge.segments) {
+          const vertical = Math.abs(segment.x1 - segment.x2) < 0.5;
+          const horizontal = Math.abs(segment.y1 - segment.y2) < 0.5;
+          if (!vertical && !horizontal) orthogonal = false;
+          if (Boolean(segment.vertical) !== vertical) orthogonal = false;
+          if (cursor) {
+            if (Math.abs(cursor.x - segment.x1) > 1
+                || Math.abs(cursor.y - segment.y1) > 1) connected = false;
+          } else if (Math.abs(segment.x1 - edge.start.x) > 1
+              || Math.abs(segment.y1 - edge.start.y) > 1) {
+            connected = false;
+          }
+          cursor = { x: segment.x2, y: segment.y2 };
+          const lowX = Math.min(segment.x1, segment.x2);
+          const highX = Math.max(segment.x1, segment.x2);
+          const lowY = Math.min(segment.y1, segment.y2);
+          const highY = Math.max(segment.y1, segment.y2);
+          for (const box of Object.values(routing.boxes)) {
+            if (vertical) {
+              for (let y = lowY + 2; y < highY - 2; y += 7) {
+                if (inside(box, segment.x1, y)) clear = false;
+              }
+            } else {
+              for (let x = lowX + 2; x < highX - 2; x += 7) {
+                if (inside(box, x, segment.y1)) clear = false;
+              }
             }
           }
-          const lowY = Math.min(edge.outTrackY, edge.inTrackY);
-          const highY = Math.max(edge.outTrackY, edge.inTrackY);
-          for (let y = lowY + 2; y < highY - 2; y += 7) {
-            if (inside(box, edge.gutterX, y)) clear = false;
+        }
+        if (cursor && (Math.abs(cursor.x - edge.end.x) > 1
+            || Math.abs(cursor.y - edge.end.y) > 1)) connected = false;
+        const manhattan = Math.abs(edge.end.x - edge.start.x)
+          + Math.abs(edge.end.y - edge.start.y);
+        if (edge.kind === "direct") {
+          if (edge.segments.length !== 1
+              || Math.abs(edge.segments[0].x1 - edge.segments[0].x2) > 1
+              || Math.abs(edge.length - Math.abs(edge.end.y - edge.start.y)) > 2) {
+            directOk = false;
+          }
+        }
+        if (edge.kind === "local") {
+          if (edge.bendCount > 2 || edge.gutterX !== null
+              || Math.abs(edge.length - manhattan) > 2) {
+            localOk = false;
           }
         }
       }
@@ -121,6 +159,9 @@
       check("each connector arrives just above its measured target top", ends);
       check("every path references the visible arrow marker", marker);
       check("no routed segment passes through a node body", clear);
+      check("orthogonal route segments connect end to end", connected && orthogonal);
+      check("clear aligned neighbor ports take one straight downward segment", directOk);
+      check("local offsets route in-gap with at most two bends", localOk);
       let spaced = true;
       for (const ports of Object.values(routing.arrivalPorts)) {
         const ordered = [...ports].sort((a, b) => a - b);
@@ -1222,6 +1263,192 @@
         check("side deep node converges on the final join",
           rectOf("stage-final").top >= Math.max(
             rectOf("stage-main-2").bottom, rectOf("stage-side-deep").bottom));
+      },
+
+      async routing_review_merge() {
+        await ready();
+        const routing = testState().edgeRouting;
+        const evidence = testState().status.nodes.reduce(
+          (total, node) => total + (node.predecessor_ids || []).length, 0);
+        assertMeasuredEdges(evidence);
+        const find = (from, to) => routing.edges.find(
+          (edge) => edge.from === from && edge.to === to);
+        const upstream = find("stage-upstream", "stage-review");
+        check("aligned upstream to REVIEW takes one direct segment",
+          upstream && upstream.kind === "direct" && upstream.bendCount === 0);
+        const codeEdge = find("stage-review", "attempt-code");
+        const docsEdge = find("stage-review", "attempt-docs");
+        check("REVIEW forks to both reviewers with local in-gap routes",
+          codeEdge && docsEdge && codeEdge.kind === "local"
+          && docsEdge.kind === "local" && codeEdge.bendCount <= 2
+          && docsEdge.bendCount <= 2);
+        const codeMerge = find("attempt-code", "stage-merge");
+        const docsMerge = find("attempt-docs", "stage-merge");
+        check("two reviewer inputs reach MERGE on distinct arrival arrows",
+          codeMerge && docsMerge
+          && (routing.arrivalPorts["stage-merge"] || []).length === 2
+          && Math.abs(codeMerge.end.x - docsMerge.end.x) > 8);
+        check("MERGE inputs stay short and locally traceable",
+          codeMerge && docsMerge
+          && Math.abs(codeMerge.length - (
+            Math.abs(codeMerge.end.x - codeMerge.start.x)
+            + Math.abs(codeMerge.end.y - codeMerge.start.y))) < 3
+          && Math.abs(docsMerge.length - (
+            Math.abs(docsMerge.end.x - docsMerge.start.x)
+            + Math.abs(docsMerge.end.y - docsMerge.start.y))) < 3);
+        const notify = find("stage-merge", "stage-notify");
+        check("MERGE to NOTIFY avoids a left gutter U-turn",
+          notify && notify.kind !== "gutter" && notify.gutterX === null
+          && notify.bendCount <= 2);
+        check("clear local paths never travel through a gutter",
+          routing.edges.every((edge) => edge.kind === "gutter"
+            || edge.kind === "long" || edge.gutterX === null));
+        check("recorded investigator branch remains attached",
+          Boolean(find("stage-review", "attempt-investigate")));
+        const canvas = routing.canvas;
+        check("routed bounds stay inside the scrollable canvas",
+          routing.edges.every((edge) => edge.segments.every(
+            (segment) => Math.min(segment.x1, segment.x2) >= 0
+              && Math.max(segment.x1, segment.x2) <= canvas.width
+              && Math.min(segment.y1, segment.y2) >= 0
+              && Math.max(segment.y1, segment.y2) <= canvas.height)));
+        const scroll = doc().getElementById("timeline-scroll");
+        const left = scroll.scrollLeft;
+        const top = scroll.scrollTop;
+        const traceable = routing.edges.find(
+          (edge) => edge.kind === "gutter" || edge.kind === "long")
+          || routing.edges[0];
+        const path = doc().querySelector(
+          `#timeline-edges .edge-path[data-from="${traceable.from}"][data-to="${traceable.to}"]`);
+        path.focus();
+        check("edge tracing emphasises its source and target",
+          path.classList.contains("edge-trace")
+          && doc().querySelector(`[data-node-id="${traceable.from}"] .node-trace`)
+          && doc().querySelector(`[data-node-id="${traceable.to}"] .node-trace`));
+        check("edge tracing never recenters the timeline",
+          Math.abs(scroll.scrollLeft - left) < 2
+          && Math.abs(scroll.scrollTop - top) < 2);
+        path.blur();
+        check("edge tracing releases its emphasis",
+          !path.classList.contains("edge-trace"));
+        selectNode("attempt-code");
+        check("selection keeps the local route policy",
+          JSON.stringify(testState().edgeRouting.edges.map(
+            (edge) => [edge.from, edge.to, edge.kind, edge.bendCount])) ===
+          JSON.stringify(routing.edges.map(
+            (edge) => [edge.from, edge.to, edge.kind, edge.bendCount])));
+      },
+
+      async feedback_recovery() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        check("recovery starts from the canonical saved version",
+          testState().feedback.latestVersion === 1
+          && testState().feedback.externalChange === false);
+        setValue("feedback-editor", "draft before the external edit");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        check("initial save records version two",
+          testState().lastFeedbackSave.version === 2
+          && testState().lastFeedbackSave.priorVersion === 1);
+        click("feedback-reload");
+        await waitFor(() => testState().feedback
+          && testState().feedback.externalChange === true);
+        const observation = testState().feedback;
+        check("reload refreshes the hash even when no answer matches",
+          observation.document
+          && observation.document.sha256 !== testState().lastFeedbackSave.expectedHash
+          && observation.answer === null);
+        check("reload keeps the latest saved version independent of the hash",
+          observation.latestVersion === 2);
+        check("external canonical text is shown without a false saved answer",
+          doc().getElementById("feedback-editor").value.includes("external")
+          && doc().getElementById("feedback-delivery").textContent
+            .includes("externally edited"));
+        check("reload does not create a saved version",
+          (counts()["feedback.save"] || 0) === 1);
+        setValue("feedback-editor", "recovered after external edit");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave.version === 3);
+        const recovered = testState().lastFeedbackSave;
+        check("save after recovery uses the refreshed hash and prior version",
+          recovered.expectedHash === observation.document.sha256
+          && recovered.priorVersion === 2);
+        check("save after recovery does not claim submission or acceptance",
+          recovered.delivery === "saved");
+        click("feedback-send");
+        await waitFor(() => testState().lastFeedbackSubmit);
+        check("Send after recovery submits the exact new version once",
+          testState().lastFeedbackSubmit.version === 3
+          && testState().lastFeedbackSubmit.answerVersion === 3
+          && (counts()["feedback.submit"] || 0) === 1);
+        check("recovery actions never approve or advance the workflow",
+          (counts()["workflow.action"] || 0) === 0
+          && (counts()["conversation.finish_planning"] || 0) === 0);
+      },
+
+      async feedback_external_conflict() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "saved base before the external edit");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        click("feedback-reload");
+        await waitFor(() => testState().feedback
+          && testState().feedback.externalChange === true);
+        check("external bytes are observed without a matching answer",
+          testState().feedback.externalChange === true
+          && testState().feedback.answer === null);
+        setValue("feedback-editor", "my unsaved local draft");
+        click("feedback-reload");
+        await waitFor(() => (counts()["feedback.get"] || 0) >= 3);
+        await sleep(120);
+        check("reload retains a dirty draft instead of overwriting it",
+          doc().getElementById("feedback-editor").value
+            === "my unsaved local draft");
+        check("external divergence offers an explicit keep or replace choice",
+          !doc().getElementById("feedback-conflict").hidden
+          && !doc().getElementById("feedback-keep-draft").disabled
+          && !doc().getElementById("feedback-replace-canonical").disabled);
+        click("feedback-keep-draft");
+        check("keeping the draft closes the conflict without discarding text",
+          doc().getElementById("feedback-conflict").hidden
+          && doc().getElementById("feedback-editor").value
+            === "my unsaved local draft");
+        setValue("feedback-editor", "draft to be replaced");
+        click("feedback-reload");
+        await waitFor(() => !doc().getElementById("feedback-conflict").hidden);
+        click("feedback-replace-canonical");
+        check("replacing with canonical preserves recoverable draft history",
+          doc().getElementById("feedback-editor").value
+            === testState().feedback.text
+          && testState().feedback.draft.history === 1
+          && !doc().getElementById("feedback-restore-draft").hidden);
+        click("feedback-restore-draft");
+        check("the replaced draft can be restored against the new base",
+          doc().getElementById("feedback-editor").value
+            === "draft to be replaced");
+        check("conflict handling never saves or approves automatically",
+          (counts()["feedback.save"] || 0) === 1
+          && (counts()["workflow.action"] || 0) === 0);
+      },
+
+      async feedback_legacy_metadata() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        check("legacy metadata is reported as unknown, not version zero",
+          testState().feedback.latestVersion === null
+          && testState().feedback.versionKnown === false
+          && testState().feedback.answer === null);
+        check("legacy unknown version blocks a null-version retry",
+          doc().getElementById("feedback-save").disabled
+          && doc().getElementById("feedback-send").disabled
+          && doc().getElementById("feedback-notice").textContent
+            .includes("no latest saved version"));
+        click("feedback-save");
+        await sleep(120);
+        check("no save is attempted for unknown legacy metadata",
+          (counts()["feedback.save"] || 0) === 0);
       },
 
       async feedback_gate() {
