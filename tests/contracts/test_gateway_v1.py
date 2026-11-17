@@ -167,5 +167,5 @@ def test_fake_cli_gap_then_replay(gateway_fake_cli, gateway_v1_streams):
 
 
 def test_all_gateway_operations_are_named():
-    assert len(GATEWAY_OPERATIONS) == 30
-    assert len(set(GATEWAY_OPERATIONS)) == 30
+    assert len(GATEWAY_OPERATIONS) == 33
+    assert len(set(GATEWAY_OPERATIONS)) == 33

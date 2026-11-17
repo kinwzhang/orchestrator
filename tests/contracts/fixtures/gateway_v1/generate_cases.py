@@ -236,6 +236,47 @@ def conversation() -> dict:
             "adapter_session_id": "session-1", "state": "ready", "resumed": True}
 
 
+def feedback_context(candidate_sha: str = "e" * 40) -> dict:
+    return {"node_id": "node-notify", "visit_id": "visit-notify-6",
+            "candidate_sha": candidate_sha, "cycle": 6}
+
+
+def feedback_answer(version: int = 1, *, state: str = "saved",
+                    raw_response: str = "first line\n\nsecond line\n",
+                    document: dict | None = None) -> dict:
+    return {
+        "question_id": "testing_feedback", "answer_version": version,
+        "document": document or ref("testing-feedback.md"),
+        "raw_response": raw_response,
+        "redacted": False, "saved_revision": REVISION,
+        "delivery": {"id": uid(f"feedback-delivery-{version}"), "state": state,
+                     "conversation_id": ("conv-feedback" if state != "saved" else None)},
+    }
+
+
+def feedback_status(*, document: dict | None = None,
+                    answer: dict | None = None) -> dict:
+    """Status carrying the current human-test feedback projection."""
+    value = status()
+    value["testing_feedback"] = {
+        "context": feedback_context(),
+        "document": document,
+        "answer": answer,
+    }
+    return value
+
+
+def feedback_status_absent_answer() -> dict:
+    return feedback_status(document=ref("testing-feedback.md"), answer=None)
+
+
+def feedback_status_unavailable() -> dict:
+    """Status explicitly reporting no current human-test feedback gate."""
+    value = status()
+    value["testing_feedback"] = None
+    return value
+
+
 def settings() -> dict:
     return {
         "scope": "feature", "target_project": None,
@@ -367,6 +408,105 @@ add("answers_notify_success", case(
     "answers_notify", "answers.notify",
     {"question_id": "Q004", "answer_version": 2, "conversation_id": None},
     {"answer": answer(), "conversation": None}, revision=REVISION))
+add("status_get_feedback_current", case(
+    "status_get_feedback_current", "status.get", {},
+    feedback_status(document=ref("testing-feedback.md"), answer=feedback_answer())))
+add("status_get_feedback_absent_answer", case(
+    "status_get_feedback_absent_answer", "status.get", {},
+    feedback_status_absent_answer()))
+add("status_get_feedback_unavailable", case(
+    "status_get_feedback_unavailable", "status.get", {},
+    feedback_status_unavailable()))
+add("feedback_get_success", case(
+    "feedback_get", "feedback.get", {"context": feedback_context()},
+    {"context": feedback_context(), "document": ref("testing-feedback.md"),
+     "text": "# Testing feedback\n\nfirst line\n\nsecond line\n",
+     "answer": feedback_answer()}))
+add("feedback_get_empty", case(
+    "feedback_get_empty", "feedback.get", {"context": feedback_context()},
+    {"context": feedback_context(), "document": None, "text": "", "answer": None}))
+add("feedback_save_first_version", case(
+    "feedback_save_first", "feedback.save",
+    {"context": feedback_context(), "text": "first line\n\nsecond line\n",
+     "expected_document_sha256": "0" * 64, "prior_answer_version": None},
+    {"context": feedback_context(), "answer": feedback_answer()}, revision=REVISION))
+add("feedback_save_correction", case(
+    "feedback_save_correction", "feedback.save",
+    {"context": feedback_context(), "text": "corrected wording\n",
+     "expected_document_sha256": SHA, "prior_answer_version": 1},
+    {"context": feedback_context(),
+     "answer": feedback_answer(2, raw_response="corrected wording\n")},
+    revision=REVISION))
+add("feedback_submit_success", case(
+    "feedback_submit", "feedback.submit",
+    {"context": feedback_context(), "answer_version": 2,
+     "conversation_id": "conv-feedback"},
+    {"context": feedback_context(),
+     "answer": feedback_answer(2, state="submitted"),
+     "conversation": {"id": "conv-feedback", "attempt_id": "feedback-6-visit-notify-6",
+                      "adapter": "opencode", "adapter_session_id": "session-feedback",
+                      "state": "ready", "resumed": False}}, revision=REVISION))
+add("feedback_submit_conversation_unavailable", case(
+    "feedback_submit_unavailable", "feedback.submit",
+    {"context": feedback_context(), "answer_version": 1, "conversation_id": None},
+    {"context": feedback_context(), "answer": feedback_answer(1), "conversation": None},
+    revision=REVISION))
+add("conversation_start_feedback_success", case(
+    "conversation_start_feedback", "conversation.start",
+    {"purpose": "testing_feedback", "adapter": "opencode", "resume_id": None,
+     "feedback_context": feedback_context()},
+    {"conversation": {"id": "conv-feedback",
+                      "attempt_id": "feedback-6-visit-notify-6", "adapter": "opencode",
+                      "adapter_session_id": "session-feedback", "state": "ready",
+                      "resumed": False}}, revision=REVISION))
+feedback_stale_request = make_request(
+    "feedback_stale_context", "feedback.get", {"context": feedback_context()})
+add("feedback_stale_context", {
+    "request": feedback_stale_request,
+    "response": make_response(
+        "feedback.get", feedback_stale_request, None,
+        error=error("conflict", "stale_revision",
+                    "feedback context does not match the current human-test gate",
+                    retryable=True)),
+    "exit_status": 3,
+})
+feedback_unavailable_request = make_request(
+    "feedback_context_unavailable", "feedback.get",
+    {"context": feedback_context()})
+add("feedback_context_unavailable", {
+    "request": feedback_unavailable_request,
+    "response": make_response(
+        "feedback.get", feedback_unavailable_request, None,
+        error=error("validation", "invalid_request",
+                    "no evidenced current human-test gate for this run")),
+    "exit_status": 2,
+})
+feedback_stale_document_request = make_request(
+    "feedback_stale_document", "feedback.save",
+    {"context": feedback_context(), "text": "changed\n",
+     "expected_document_sha256": SHA, "prior_answer_version": 1},
+    revision=REVISION)
+add("feedback_save_stale_document", {
+    "request": feedback_stale_document_request,
+    "response": make_response(
+        "feedback.save", feedback_stale_document_request, None,
+        error=error("conflict", "stale_document",
+                    "feedback document changed since it was loaded", retryable=True)),
+    "exit_status": 3,
+})
+feedback_busy_request = make_request(
+    "feedback_busy", "feedback.submit",
+    {"context": feedback_context(), "answer_version": 1,
+     "conversation_id": "conv-feedback"}, revision=REVISION)
+add("feedback_submit_input_busy", {
+    "request": feedback_busy_request,
+    "response": make_response(
+        "feedback.submit", feedback_busy_request, None,
+        error=error("conflict", "input_busy",
+                    "conversation is busy; saved feedback is unchanged",
+                    retryable=True)),
+    "exit_status": 3,
+})
 add("models_catalog_success", case(
     "models_catalog", "models.catalog", {"adapter": "opencode"},
     {"adapter": "opencode", "available": True,

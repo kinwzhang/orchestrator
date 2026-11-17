@@ -344,3 +344,86 @@ clarification does not reopen, dispatch, approve, accept or change counters.
 
 Not passed. Acceptance remains pending. Recording this feedback does not execute
 `orch done`, approve execution, or claim that any reported error is fixed.
+
+## Round 3, Cycle 5 Feedback — connectors and human-test interaction (verbatim, added 20261117)
+
+Recorded candidate: cd158d862fe04a723278fdfe84dbd4dfc6a72c02. Operator supplied the screenshots below during
+human retesting. These observations remain failed acceptance items, not approval
+of the current delivery or permission to alter state/counters.
+
+### Ambiguous overlapping timeline connectors
+
+Screenshot reference (external source, not embedded or delivered as a relative
+product asset): `testing-feedback-assets/20261117_cycle5_overlapping_connectors.png`
+within the external planning record at
+`/home/zwj808/.local/state/orch/runs/orch-round-3-ca9148ee/worktrees/feature/.plans/orch-round-3/`.
+Original screenshot: /home/zwj808/Pictures/Screenshots/Screenshot From 2026-11-17 11-09-59.png.
+A byte-identical copy is retained beside that external feedback because this
+worker's exact write scope has no product image asset path; no relative product
+image is claimed here.
+
+**Observed:** some connector segments overlap lines belonging to other nodes. It
+is difficult to identify where an individual connection starts and ends. A long
+shared horizontal line can imply relationships or junctions that are not clear.
+
+**Expected:** every actual directed relationship must be visually traceable from
+its source to its destination and have an arrowhead indicating direction. Route
+connectors around node bodies and separate unrelated edges into distinguishable
+lanes/offsets. Distinguish crossings from genuine fork/join junctions; overlapping
+segments must not imply additional causal edges. Where a genuine fork/join uses a
+shared trunk, make the junction and each directed branch unambiguous. Do not
+rely only on textual predecessor IDs, color or an arrow on an unrelated shared
+segment to communicate direction. Preserve the recorded graph, left-aligned main
+spine, right-side branches, selection and viewport stability.
+
+**Retest:** render the pictured history shape plus unequal-depth parallel branches,
+multiple joins, retries and failure branches. At narrow/wide sizes and after refresh,
+verify every edge has visible direction and recognizable source/destination, no
+node-body intersections and no false junctions. Test actual routed geometry and
+arrowheads rather than only the presence of SVG lines or graph metadata.
+
+### Current NOTIFY / AWAITING_TEST must offer testing feedback
+
+Screenshot reference (external source, not embedded or delivered as a relative
+product asset): `testing-feedback-assets/20261117_cycle5_notify_feedback.png`
+within the same external planning record.
+Original screenshot: the operator-supplied cycle-five notify screenshot referenced
+by the external planning record; no product image copy is claimed here.
+
+**Observed/requirement:** the run is NOTIFY / AWAITING_TEST. Selecting its current
+human-test node should offer an interaction area for entering testing feedback.
+Stage name NOTIFY must not cause the UI to treat this human-input gate as an
+ordinary non-interactive completed notification. Earlier historical NOTIFY nodes
+may appear in the same chart; they must not receive current-run action controls.
+The screenshot supplies timeline context, not proof that every visible historical
+NOTIFY card is the current gate.
+
+**Expected:** identify the authoritative current human-test node from run phase,
+visit and node identity. On selecting it, show the testing-feedback chat/editor and
+Save/Send controls in the node detail area. Load and preserve the canonical current
+feedback record, distinguish saved/submitted from accepted, and bind input to this
+run/candidate/test cycle. Make the need for human testing visible in the node's
+state/label rather than merely rendering it complete while the run awaits input.
+Saving or submitting feedback must not execute done, grant execution approval,
+advance a stage or silently start repairs. Retain operator feedback and corrections
+through refresh/reconnect; surface missing/busy conversation capability honestly
+while preserving saved text. Historical nodes remain read-only and retain pinned
+output without exposing active feedback controls.
+
+**Retest:** verify the real UI/gateway at AWAITING_TEST with current and historical
+NOTIFY visits, selecting away/back, saved multiline feedback, refresh/reconnect,
+stale candidate/revision and unsupported/busy interaction states. Confirm feedback
+is durably recorded for the correct cycle, no duplicate submissions, no implicit
+acceptance/dispatch, and no input controls on unrelated non-interactive nodes.
+
+### Disposition
+
+Both findings need repair planning and regressions, followed by independent review
+and operator retest. Preserve all prior feedback and explicitly deferred round-four
+items. No new implementation, replan, approval or lifecycle action is performed by
+recording this feedback.
+
+### Overall result for cycle 5
+
+Not passed. Acceptance remains pending. Recording this feedback does not execute
+`orch done`, approve execution, or claim that any reported error is fixed.
