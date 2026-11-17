@@ -282,3 +282,95 @@ deferred as previously directed. The current-scope watch table, timeline geometr
 status placement, startup announcement, reviewer completion, accounting and retained
 work fixes do not reopen those deferred items. No execution, worker dispatch or
 run-state, journal or counter edit is authorized by this requirement text.
+
+## R5 cycle-4 human-feedback amendment — 20261117
+
+The operator retested the promoted round-three candidate, recorded a not-passed
+result and supplied cycle-four feedback. The complete raw feedback, requested
+changes and Q036 response are preserved in the designated testing-feedback and
+Q&A product records. This amendment defines the required outcomes; it does not
+claim that any reported failure is already fixed, that R5 work has been
+implemented, or that human acceptance has occurred. All earlier acceptance
+criteria and rework outcomes remain required.
+
+### Canonical approved-plan reference and revision
+
+A run's status must carry an optional authoritative reference to the current
+canonical plan document for that exact development, together with the recorded
+approval hash for that canonical input. The reference is the plan document in the
+selected development's own plan location; it is never resolved from the project
+root, the process launch directory or another development. When the metadata is
+unavailable, the status says so honestly instead of falling back to another path
+or inventing an approval.
+
+Opening a plan through the interface must resolve only that registered canonical
+plan file. The read returns the document reference, its text and whether it is
+editable, and the returned path, content and hash describe one coherent
+observation. A read whose observed hash matches the recorded approval hash may be
+labelled the approved revision; a mismatch is the current unapproved draft; an
+unavailable approval identity is shown as such. The interface shows the hash or
+revision it displays and never labels an arbitrary current file approved. A
+concurrent edit must never be silently labelled approved. Saving a plan retains
+the existing renewed-approval rules, never approves execution and never uses an
+all-zero hash as the optimistic expectation.
+
+### Recorded node output reading
+
+When a selected node has recorded Markdown output, the interface can open that
+exact output in a read-only viewer. Reading is scoped to the selected run's
+authoritative evidence graph: the requested document must be one of that node
+attempt's recorded output references, so a historical selection shows its own
+attempt's document rather than a later attempt's or another run's file. The
+reader requires a Markdown file and ordinary operating-system read permission,
+and it rejects caller-invented paths, traversal, symbolic-link escapes,
+substituted latest-attempt outputs and references the run never recorded.
+
+The read is a single bounded observation whose content and hash agree. A file
+whose content no longer matches the recorded hash is reported as stale; an
+unrecorded or unauthorized reference is an invalid request; a missing file is a
+useful invalid request. Node output has no save operation, and the general file
+read is not widened to arbitrary run files. Missing or removed output never
+falls back to current output. Opening output is read-only and must preserve the
+timeline scroll position and node selection.
+
+### Bounded status panel and overflow
+
+At the tested ordinary desktop viewport the expanded status panel must show the
+current run's complete agent roster without vertical scrolling, using compact
+rows. The output column shows a concise readable preview rather than raw
+transport envelopes; the previous five-line maximum is an upper bound, not a
+requirement to occupy five lines per agent. The complete permitted observation
+remains available in a static, selectable overlay that does not change while it
+is inspected, and durable logs are never truncated or deleted.
+
+Q036 raw response: “Allow a taller panel for overflow”. On smaller screens or
+with a larger roster the expanded panel may grow beyond one quarter of the
+viewport height, bounded by the viewport, with accessible overflow for content
+that cannot physically fit. The collapse control stays reachable and the
+timeline remains independently scrollable. No promise is made that an unlimited
+number of agents fits a fixed-height panel.
+
+### Timeline main path and preserved structure
+
+The longest evidenced causal path ending at the latest current node is drawn as
+a stable left-aligned spine, and other branches and dead ends remain visible to
+its right. Longest path means graph edges, not elapsed duration. Equal-length
+paths use a deterministic tie rule, and concurrently active frontier nodes keep
+the spine policy deterministic while remaining visibly active. Selecting a node
+does not change the primary endpoint or produce a jump to the top of the
+timeline. Only explicit navigation such as Return to current moves the view.
+
+Failure and escalation nodes must attach to their real evidenced predecessors;
+where the evidence is genuinely missing the relationship is labelled unknown
+rather than fabricated. Retries, reopen visits, forks, joins and unequal branch
+depths remain represented, and no relationship is inferred from timestamp or
+array adjacency alone.
+
+### Preserved scope and authority
+
+The earlier deferred items remain deferred: session reuse, runtime-policy
+changes, watchdog, full worktree enforcement, presentation-only issue-table
+restructuring and opaque review identifiers. No implementation, worker dispatch,
+execution approval, run-state, journal or counter change is authorized by this
+requirement text. Overall human acceptance remains pending and is not implied by
+this amendment.

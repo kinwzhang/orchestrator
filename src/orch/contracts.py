@@ -2781,6 +2781,7 @@ GATEWAY_OPERATIONS: tuple[str, ...] = (
     "files.pick",
     "files.read",
     "files.save",
+    "node.output.read",
     "audit.get",
     "audit.decide",
     "integration.verify",
@@ -2796,7 +2797,8 @@ RUN_BOUND_OPERATIONS = frozenset({
     "status.get", "workflow.action", "conversation.start", "conversation.attach",
     "conversation.history", "conversation.finish_planning", "conversation.exit",
     "chat.send", "answers.save", "answers.notify", "files.read", "files.save",
-    "audit.get", "audit.decide", "integration.verify", "integration.review",
+    "node.output.read", "audit.get", "audit.decide", "integration.verify",
+    "integration.review",
     "integration.decide", "archive.create", "cleanup.preview", "cleanup.confirm",
     "events.subscribe",
 })
@@ -2850,6 +2852,33 @@ class Ref(StrictModel):
     @classmethod
     def absolute(cls, value):
         return _absolute_text(value)
+
+
+class GatewayPlanDocument(StrictModel):
+    """Authoritative canonical plan reference for one run status observation.
+
+    ``document`` is the current canonical plan Markdown of the selected
+    registry entry's plan directory. ``approved_sha256`` is the recorded
+    approval hash for that exact canonical input, never the current hash
+    substituted as approval. ``None`` means the approval identity is
+    unavailable; callers must not label the document approved then.
+    """
+
+    document: Ref
+    approved_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class GatewayNodeOutput(StrictModel):
+    """Read-only recorded Markdown output of one evidenced node attempt.
+
+    ``text`` is the bounded content actually read, ``document`` is the resolved
+    reference with the single observed hash, and ``editable`` is always false:
+    recorded node output is never saved through this contract.
+    """
+
+    document: Ref
+    text: str
+    editable: Literal[False] = False
 
 
 class GatewayRun(StrictModel):
@@ -3043,6 +3072,12 @@ class GatewayStatus(StrictModel):
     # this field and the interface must label the table unavailable rather than
     # reconstructing rows from console text.
     watch_snapshot: GatewayWatchSnapshot | None = None
+
+    # Optional additive canonical plan reference. ``None`` means the selected
+    # run has no available canonical plan metadata (for example a legacy run);
+    # consumers must show the plan unavailable rather than falling back to the
+    # project root or another development's plan.
+    plan_document: GatewayPlanDocument | None = None
 
     @model_validator(mode="after")
     def causal_graph_is_valid(self):
@@ -3315,6 +3350,26 @@ class FilesSaveParams(FilesReadParams):
     expected_document_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class NodeOutputReadParams(StrictModel):
+    """Read one recorded node output document; never a caller-chosen file.
+
+    The node is resolved inside the selected run's authoritative evidence
+    graph, and the requested reference must be one of that exact node's
+    recorded output references. The handler owns that resolution; this contract
+    only refuses empty identities and malformed references.
+    """
+
+    node_id: str = Field(min_length=1)
+    document: Ref
+
+    @field_validator("node_id")
+    @classmethod
+    def non_blank(cls, value):
+        if not value.strip():
+            raise ValueError("node_id must not be blank")
+        return value
+
+
 class AuditGetParams(EmptyParams):
     pass
 
@@ -3402,6 +3457,7 @@ GATEWAY_PARAMS: dict[str, type[StrictModel]] = {
     "files.pick": FilesPickParams,
     "files.read": FilesReadParams,
     "files.save": FilesSaveParams,
+    "node.output.read": NodeOutputReadParams,
     "audit.get": AuditGetParams,
     "audit.decide": AuditDecideParams,
     "integration.verify": IntegrationVerifyParams,
@@ -3430,6 +3486,7 @@ _GATEWAY_RESULTS: dict[str, type[StrictModel]] = {
         "__annotations__": {"adapter": Literal["codex", "opencode"], "available": bool,
                             "models": list[GatewayModel]}}),
     "files.pick": GatewayPickerResult,
+    "node.output.read": GatewayNodeOutput,
     "audit.get": type("AuditGetResult", (StrictModel,), {
         "__annotations__": {"audit_id": str | None,
                             "result": Literal["clean", "discrepant", "inconclusive"] | None,
@@ -3454,9 +3511,9 @@ class GatewayRequest(StrictModel):
         "conversation.history", "conversation.finish_planning", "conversation.exit",
         "chat.send", "answers.save", "answers.notify", "models.catalog",
         "settings.get", "settings.models.set", "settings.archive.set", "files.pick",
-        "files.read", "files.save", "audit.get", "audit.decide", "integration.verify",
-        "integration.review", "integration.decide", "archive.create",
-        "cleanup.preview", "cleanup.confirm", "events.subscribe",
+        "files.read", "files.save", "node.output.read", "audit.get", "audit.decide",
+        "integration.verify", "integration.review", "integration.decide",
+        "archive.create", "cleanup.preview", "cleanup.confirm", "events.subscribe",
     ]
     run_id: str | None = None
     expected_revision: str | None = None

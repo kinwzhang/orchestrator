@@ -236,6 +236,43 @@ being turned into a zero expectation. These are record and validation guarantees
 the workflow that writes current outcomes and the audit that classifies history are
 separate workstreams.
 
+## Canonical plan reference and recorded node output
+
+A run's status can now carry an optional authoritative reference to that exact
+development's current canonical plan document, with the hash recorded when the
+plan was approved. The reference is not resolved from the project root, the
+directory the command happened to run in, or another development. When the
+metadata is unavailable the status says so honestly instead of falling back and
+inventing an approval. An older status record without the field behaves as if the
+metadata were unavailable.
+
+The reference exists so the interface can distinguish the approved revision from
+an edited draft. When the observed document hash equals the recorded approval
+hash, the document may be labelled the approved revision. A different hash is the
+current unapproved draft. No usable approval identity means the approval identity
+is shown as unavailable. The current hash is never substituted for the approval
+hash, and a concurrent change is never silently labelled approved.
+
+Recorded node output has its own read-only read. It is scoped to the selected
+run's evidenced node and to that node attempt's recorded output references, so a
+historical selection opens its own attempt's handover, verdict or other recorded
+Markdown rather than a later attempt's or another run's file. The request must
+name the node and the recorded document reference; there is no arbitrary file
+read, no filename guessing and no widening of the ordinary plan or answer file
+reads to all run files.
+
+The returned reference, text and hash describe one coherent observation. A file
+whose content no longer matches its recorded hash is reported as stale. A
+document the run never recorded for that node is refused as an invalid request,
+and a missing file is a clear invalid request rather than an empty document.
+Reading is always read-only, node output has no save operation, and a missing or
+removed output never falls back to the latest output.
+
+The strict records and shared examples are delivered here; resolving the actual
+run, node and file is the workflow workstream's work, and the visible action and
+safe Markdown viewer are the interface workstream's work. Neither is claimed
+implemented by this guide.
+
 ## Packaging policy
 
 The browser work uses only the standard library for its local server and plain
@@ -255,11 +292,15 @@ their actual outcomes are recorded in the worker handover.
 
 The browser interface, conversation broker, workflow authority, archival execution
 and cleanup execution are separate workstreams. This guide does not claim they are
-implemented or accepted here. Human testing feedback for both round-three candidates
-has been recorded verbatim in the designated product record; both overall results
-were not passed. The second record includes the operator's timeline screenshot
-reference, retained externally because this workstream's exact write scope does not
-include a product image asset. Human acceptance remains pending and is not claimed
-here. Native Windows execution was not available in this environment, so no Windows
-verification is claimed. Native desktop file-picker and browser behavior remain
-host-level acceptance evidence for a later stage.
+implemented or accepted here. Human testing feedback for the round-three
+candidates, including the cycle-four reopen and its separately labelled
+clarification, has been recorded verbatim in the designated product record; every
+overall result was not passed. The cycle-four status-panel screenshot and the
+earlier timeline reference are retained externally because this workstream's exact
+write scope does not include a product image asset; no relative product image is
+claimed. Human acceptance remains pending and is not claimed here. The compact
+status rows, overflow growth allowed by Q036, timeline spine, plan action placement
+and output viewer are other workstreams' visible behavior, not this guide's
+delivery. Native Windows execution was not available in this environment, so no
+Windows verification is claimed. Native desktop file-picker and browser behavior
+remain host-level acceptance evidence for a later stage.
