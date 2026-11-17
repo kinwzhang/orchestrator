@@ -212,3 +212,135 @@ require:
 These points are recorded in the round-four plan and the product requirement
 amendment. They do not claim the reported failures are reproduced or fixed, do not
 constitute human acceptance, and do not authorize run-state or counter changes.
+
+## Round 3, Cycle 4 Feedback (verbatim, added 20261117)
+
+This section imports the operator's round-three cycle-four reopen verbatim. It is
+raw operator-authored feedback. The assistant-prepared clarification that follows
+it is labelled separately and is not operator text or an observed test result.
+
+### Enhancement
+
+1. The timeline should keep the longest path, which leading to current latest node, as the main path, which should be left aligned all the time.
+2. Dead end nodes stay on the right side of the timeline chart
+3. When clicking a node, the timeline stay at current view point, do not go back to the top of the timeline chart
+4. there are some standalone failure nodes on the lower left corner, they must have precedence nodes to be mapped with, not standalone.
+5. When check a node, if the node has an output markdown, provide a click to load the markdown file in UI.
+6. The status panel, when expanded, make sure status of all ran agents can be seen without scrolling. The output column is showing too many rows, keep that compact. check screenshot in: /home/zwj808/Pictures/Screenshots/Screenshot From 2026-11-17 11-09-59.png
+7. The approved plan button should be on the far right in the same line of "orch-round-3
+NOTIFY · AWAITING_TEST"
+
+### Bugs
+
+1. The approved plan is invalid: "invalid_request: Missing document: /home/zwj808/PycharmProjects/orc2610_orchestrator/plan.md"
+
+### Clarified interpretation and acceptance checks
+
+The operator's original Enhancement and Bugs lists above are retained verbatim.
+The following is an assistant-prepared clarification for planning, not additional
+observed test results or implementation approval. This feedback concerns lifecycle
+cycle 4 of orch-round-3; it is not the separately deferred round-four product backlog.
+Recorded run candidate at enrichment: 6ab4c6c7105a895be6942f2184965ed5fb339b65. The operator should confirm
+that the UI process used this candidate; a browser screenshot alone does not prove
+which server code was loaded. Overall result remains Not passed; acceptance pending.
+
+#### Timeline layout and navigation
+
+- **Main path:** identify the longest evidenced causal path ending at the latest
+  current node and draw it as a stable left-aligned spine. Keep branch/retry paths
+  that do not lead to that node to its right. Longest path means graph edges, not
+  elapsed duration. Preserve real fork/join edges and existing chronological labels;
+  do not hide failed attempts or invent connections to improve appearance. Define
+  a deterministic tie rule for equal-length paths and clarify behavior if multiple
+  current frontier nodes are active concurrently.
+- **Viewport stability:** selecting a node updates the right-hand detail panel
+  without returning the timeline to its top. Preserve its scroll offset and selected
+  node through detail loads, status refresh and harmless graph rerender. Automatic
+  movement should occur only through an explicit navigation action such as Return
+  to current, not an incidental state refresh.
+- **Failure-node ancestry:** investigate the observed standalone failure nodes at
+  the lower left. Bind each to its real stage/attempt/predecessor from durable
+  evidence. If evidence genuinely is missing, label an unknown relationship rather
+  than fabricate one; distinguish that case from a projection/layout defect. A
+  failed attempt must not appear disconnected when its predecessor is known.
+- **Verification:** use sequential/fork/join/unequal-depth/retry/reopen graphs,
+  equal-length alternatives and unknown legacy history. Assert actual node positions
+  and connector geometry, including failed branches on the right and the main spine
+  on the left. Scroll down, select several nodes, refresh and load details; verify
+  the timeline remains at the same viewport.
+
+#### Node output documents
+
+When a selected node has a recorded Markdown output, provide a visible action in
+its detail area to open that document in the UI's safe Markdown viewer. Resolve the
+reference for that exact run/node/attempt; historical selections must not show the
+latest attempt's document. Do not infer arbitrary filenames or use the operator's
+current shell directory. Missing outputs show a clear unavailable state; report read
+errors usefully without changing workflow. Preserve safe Markdown rendering and
+existing read permissions. Verify finished worker handovers, review verdicts and
+other actually recorded Markdown outputs, plus missing/changed references. Opening
+output is read-only and must preserve timeline selection/scroll.
+
+#### Compact expanded status panel
+
+Screenshot reference (external source, not embedded or delivered as a relative
+product asset): `testing-feedback-assets/20261117_cycle4_status_panel.png` within
+the external planning record at
+`/home/zwj808/.local/state/orch/runs/orch-round-3-ca9148ee/worktrees/feature/.plans/orch-round-3/`.
+Source screenshot: /home/zwj808/Pictures/Screenshots/Screenshot From 2026-11-17 11-09-59.png.
+A byte-identical copy is retained beside that external feedback because this
+worker's exact write scope has no product image asset path; no relative product
+image is claimed here.
+
+The screenshot shows raw transport JSON in the Output cell wrapping into many
+visible lines; even one worker row occupies most of the panel. Preserve the existing
+collapsed-by-default floating control and previously agreed maximum panel height,
+but make rows compact enough to show all agents from this run without vertical
+scrolling at the tested ordinary desktop viewport. Cap output by rendered visual
+lines/row height, not merely newline count before browser wrapping. Prefer concise
+readable agent activity/reply text over JSON envelopes and metadata; absent output
+has a short explicit marker. Long model/provider labels must not make rows explode.
+
+The prior maximum of five output lines is an upper bound, not a requirement to
+spend five lines per agent when that prevents the complete agent roster fitting.
+Keep the full text available through the existing static hover/focus overlay, which
+must remain selectable/copyable and unchanged while inspected. Do not delete or
+truncate durable logs. Verify actual bounding boxes and visible rows for this run's
+agent count, long unbroken JSON/text, multiline output and refresh. For smaller
+screens or substantially more agents, clarify the responsive fallback with the
+operator rather than promising that unlimited rows fit a fixed-height panel.
+
+#### Approved-plan action and path-resolution bug
+
+- Place the approved-plan button at the far right of the development header row,
+  aligned with the development name and phase/stage label, rather than in an
+  unrelated panel. Preserve accessible controls and usable narrow-screen wrapping.
+- Observed error: `invalid_request: Missing document: /home/zwj808/PycharmProjects/orc2610_orchestrator/plan.md`.
+  This is a failed read of the approved plan, not evidence that planning did not
+  produce one. Expected source for this run is its canonical
+  `.plans/orch-round-3/plan.md` in the owned feature checkout, resolved through the
+  run's authoritative plan/document reference. Investigate the UI request and
+  gateway path mapping before assigning a cause; do not create a dummy plan.md in
+  the project root to hide the error.
+- Open the selected development's plan and indicate which revision is shown.
+  Distinguish the currently approved plan from an edited/unapproved draft; never
+  label arbitrary current file contents as approved without evidence. Editing or
+  saving must retain the existing renewed-approval rules and never approve execution.
+- Verify real browser-to-gateway opening for a project whose root contains no
+  plan.md, two developments with different canonical plans, and different command
+  launch directories. Confirm correct selected-run content and clear missing-ref
+  errors, without falling back to another project's plan.
+
+#### Retest and disposition
+
+Retest each item above separately and record actual Pass/Fail/Not tested results.
+Previously reported reviewer completion, accounting and retention concerns remain
+open unless separately verified; visual improvements alone do not resolve them.
+Preserve all earlier feedback and original user wording. Update scope/ownership,
+regressions and the repair plan through the normal planning/approval path; this
+clarification does not reopen, dispatch, approve, accept or change counters.
+
+### Overall result for cycle 4
+
+Not passed. Acceptance remains pending. Recording this feedback does not execute
+`orch done`, approve execution, or claim that any reported error is fixed.

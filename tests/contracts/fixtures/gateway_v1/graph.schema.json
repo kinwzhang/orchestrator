@@ -148,6 +148,33 @@
       "title": "GatewayNode",
       "type": "object"
     },
+    "GatewayPlanDocument": {
+      "additionalProperties": false,
+      "description": "Authoritative canonical plan reference for one run status observation.\n\n``document`` is the current canonical plan Markdown of the selected\nregistry entry's plan directory. ``approved_sha256`` is the recorded\napproval hash for that exact canonical input, never the current hash\nsubstituted as approval. ``None`` means the approval identity is\nunavailable; callers must not label the document approved then.",
+      "properties": {
+        "approved_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Approved Sha256"
+        },
+        "document": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "required": [
+        "document"
+      ],
+      "title": "GatewayPlanDocument",
+      "type": "object"
+    },
     "GatewayRun": {
       "additionalProperties": false,
       "properties": {
@@ -360,6 +387,17 @@
       },
       "title": "Nodes",
       "type": "array"
+    },
+    "plan_document": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GatewayPlanDocument"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "planner_sessions": {
       "items": {

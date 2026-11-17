@@ -907,3 +907,25 @@ ownership and consumed allowances. Return to a fresh feature runner after
 promotion for human retest. This is an explicit planned process boundary, not a
 main patch, hidden coordinator bootstrap or execution approval. Do not continue
 with the old in-memory engine.
+
+## Q036 — status-panel overflow, planner-5-5, 20261117
+
+Session: planner-5-5. Recorded during the round-five continuation; the exact
+response time is unavailable.
+
+### Question (verbatim)
+
+For smaller screens or runs with more agents than fit in the status panel’s 25%-height cap, should it use compact rows with internal scrolling while keeping every agent accessible? I’ll require all rows to fit without scrolling at the tested desktop size.
+
+### Raw operator response (verbatim)
+
+Allow a taller panel for overflow
+
+### Planner interpretation
+
+Retain the quarter-height cap for the tested desktop roster when compact rows
+fit. On smaller screens or larger rosters, let the expanded panel grow as needed,
+bounded by the viewport, with accessible overflow for content that cannot
+physically fit. Keep the timeline independently scrollable and the collapse
+control reachable. This supersedes the unconditional quarter-height cap only for
+overflow. No execution approval is implied.

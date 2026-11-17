@@ -110,3 +110,32 @@ the interface, workflow or audit repairs, and does not claim human acceptance.
 The real watch producer, browser table and overlay, reviewer completion projection,
 live system-check writers, historical audit classification and all human retest
 evidence remain other workstreams. Human acceptance is still pending.
+
+## R5 contract foundations (20261117)
+
+The operator's cycle-four human-test feedback recorded a not-passed result. This
+section records only verified shared-contract and fixture foundations delivered by
+the contracts workstream. It does not check the open R3 or R4 items, does not claim
+the interface, workflow or audit repairs, and does not claim human acceptance.
+
+- The status record gained an optional authoritative canonical plan reference with
+  the recorded approval hash, defaulting to unavailable for legacy records.
+  Approved, unapproved-draft, unavailable-approval, explicitly missing and absent
+  legacy observations are shared golden examples. The current hash is never
+  substituted for the approval hash, and no project-root or cross-development
+  fallback is part of the record.
+- A strict read-only node-output read operation was added for recorded Markdown
+  output, scoped to a run and node reference with a null authority revision and no
+  save counterpart. Shared examples cover a coherent successful read, an earlier
+  historical attempt's own document, a stale document, an unrecorded reference and
+  a missing file; the fake command serves the same cases.
+- The plan-kind file read keeps the existing coherent document result shape and is
+  covered by a plan-specific golden example.
+- The published gateway schemas include the optional plan reference and the new
+  operation, generated from the same contracts as the golden cases and the fake
+  command.
+
+Resolving real runs, nodes and plan files, the authoritative approval binding, the
+visible approved-plan action and revision label, the safe Markdown output viewer,
+the compact status panel, timeline main-spine rendering and all retest evidence
+remain other workstreams. Human acceptance is still pending.
