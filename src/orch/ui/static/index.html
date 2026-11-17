@@ -59,6 +59,8 @@
           <h1 id="development-title">Development</h1>
           <span id="development-status" class="status-label" role="status"
                 aria-label="Development status">No status yet</span>
+          <button id="plan-action" type="button" aria-haspopup="dialog"
+                  title="Open the selected development's canonical plan">Approved plan</button>
         </div>
 
         <div id="workspace">
@@ -78,6 +80,15 @@
             <p id="node-detail-meta"></p>
             <div id="node-activity"></div>
             <div id="node-output"></div>
+            <div id="node-output-viewer" hidden>
+              <div class="output-viewer-head">
+                <h3 id="node-output-title">Recorded output</h3>
+                <button id="node-output-close" type="button">Close</button>
+              </div>
+              <p id="node-output-meta" class="path"></p>
+              <p id="node-output-message" class="output-error" hidden></p>
+              <div id="node-output-content" class="markdown"></div>
+            </div>
             <div id="interaction" hidden>
               <h2 id="interaction-title">Interaction</h2>
               <div id="chat-log" aria-live="polite"></div>
@@ -98,15 +109,24 @@
           <button id="return-current" type="button">Return to current node</button>
         </div>
 
-        <div id="plan-panel">
-          <h2>Approved plan</h2>
-          <button id="show-plan" type="button">Show approved plan</button>
+        <div id="plan-panel" role="dialog" aria-labelledby="plan-heading" hidden>
+          <div class="plan-head">
+            <h2 id="plan-heading">Plan document</h2>
+            <span id="plan-revision" class="plan-revision">Plan reference unavailable</span>
+            <button id="plan-close" type="button">Close</button>
+          </div>
+          <p id="plan-path" class="path"></p>
+          <p id="plan-approval-hash" class="path"></p>
+          <p id="plan-message" role="status"></p>
           <div id="plan-viewer" hidden>
             <div id="plan-content" class="markdown"></div>
-            <button id="plan-edit" type="button">Edit</button>
+            <div class="button-row">
+              <button id="plan-edit" type="button">Edit</button>
+              <button id="plan-save" type="button" hidden>Save plan</button>
+            </div>
             <textarea id="plan-editor" hidden rows="16"></textarea>
-            <button id="plan-save" type="button" hidden>Save plan</button>
           </div>
+          <p id="plan-note" class="status-hint"></p>
         </div>
       </section>
     </main>

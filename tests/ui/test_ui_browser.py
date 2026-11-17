@@ -115,6 +115,152 @@ def _plain(value):
     return value
 
 
+def _node(node_id, stage, *, preds=(), kind="attempt", state="complete",
+          attempt=None, visit=None, started="2026-11-16T00:00:00+00:00",
+          completed="2026-11-16T00:01:00+00:00", outputs=()):
+    return {
+        "attempt_id": attempt,
+        "completed_at": completed,
+        "id": node_id,
+        "kind": kind,
+        "output_refs": list(outputs),
+        "parent_id": None,
+        "predecessor_ids": list(preds),
+        "stage": stage,
+        "started_at": started,
+        "state": state,
+        "visit_id": visit or node_id,
+    }
+
+
+def _ref(name, digest):
+    return {"path": f"/tmp/orch-runs/run-1/round-1/handover/{name}",
+            "sha256": digest * 64}
+
+
+def failure_result(gateway_v1_graph_cases) -> dict:
+    result = _plain(gateway_v1_graph_cases["fork_join"]["response"]["result"])
+    result["nodes"] = [
+        _node("stage-plan", "PLAN", preds=(), kind="stage", attempt="a1", visit="v1"),
+        _node("attempt-review-a1", "REVIEW", preds=("stage-plan",),
+              attempt="a1", state="complete"),
+        _node("attempt-review-a2", "REVIEW", preds=("stage-plan",),
+              attempt="a2", state="failed"),
+        _node("attempt-escalation", "REVIEW", preds=("attempt-review-a2",),
+              attempt="a2-escalation", state="failed"),
+        _node("stage-review-1", "REVIEW", preds=("attempt-review-a1",),
+              kind="stage", visit="visit-2"),
+        _node("stage-prepare-1", "PREPARE", preds=("stage-review-1",),
+              kind="stage", state="running", visit="visit-3", completed=None),
+    ]
+    result["current_node_id"] = "stage-prepare-1"
+    return result
+
+
+def tie_frontier_result(gateway_v1_graph_cases) -> dict:
+    """Equal-length alternatives plus two concurrent current frontiers.
+
+    The shared fork/join run fields, actions and activity are reused; only the
+    evidenced node chain differs, so the browser exercises the documented tie
+    and concurrent-frontier rules rather than a private result shape.
+    """
+    result = _plain(gateway_v1_graph_cases["fork_join"]["response"]["result"])
+    result["nodes"] = [
+        _node("stage-plan", "PLAN", preds=(), kind="stage", attempt="a1", visit="v1"),
+        _node("attempt-alpha-a1", "REVIEW", preds=("stage-plan",),
+              attempt="alpha-a1", started="2026-11-16T00:02:00+00:00"),
+        _node("attempt-beta-b1", "REVIEW", preds=("stage-plan",),
+              attempt="beta-b1", started="2026-11-16T00:02:00+00:00"),
+        _node("stage-join-1", "REVIEW", preds=("attempt-alpha-a1", "attempt-beta-b1"),
+              kind="stage", visit="visit-2"),
+        _node("stage-active-a", "PREPARE", preds=("stage-join-1",),
+              kind="stage", state="running", visit="visit-3",
+              started="2026-11-16T00:05:00+00:00", completed=None),
+        _node("stage-active-b", "PREPARE", preds=("stage-join-1",),
+              kind="stage", state="running", visit="visit-4",
+              started="2026-11-16T00:07:00+00:00", completed=None),
+    ]
+    result["current_node_id"] = None
+    return result
+
+
+def output_result(gateway_v1_graph_cases) -> dict:
+    result = _plain(gateway_v1_graph_cases["fork_join"]["response"]["result"])
+    refs = {
+        "attempt-review-a1": _ref("w03-attempt-a1.md", "a"),
+        "attempt-review-a2": _ref("w03-attempt-a2.md", "b"),
+        "stage-review-1": _ref("verdict-review-1.md", "c"),
+    }
+    for node in result["nodes"]:
+        node["output_refs"] = [refs[node["id"]]] if node["id"] in refs else []
+    return result
+
+
+def deep_result(gateway_v1_graph_cases) -> dict:
+    result = _plain(gateway_v1_graph_cases["fork_join"]["response"]["result"])
+    nodes = [_node("stage-plan", "PLAN", preds=(), kind="stage", attempt="a1", visit="v1")]
+    previous = "stage-plan"
+    for index in range(11):
+        node_id = f"stage-chain-{index}"
+        active = index == 10
+        nodes.append(_node(
+            node_id, f"CHAIN{index}", preds=(previous,), kind="attempt",
+            attempt=f"chain-{index}", state="running" if active else "complete",
+            started=f"2026-11-16T00:{index:02d}:00+00:00",
+            completed=None if active else f"2026-11-16T00:{index:02d}:30+00:00"))
+        if index % 3 == 1:
+            nodes.append(_node(
+                f"stage-branch-{index}", f"BRANCH{index}", preds=(previous,),
+                attempt=f"branch-{index}", state="complete",
+                started=f"2026-11-16T00:{index:02d}:10+00:00",
+                completed=f"2026-11-16T00:{index:02d}:40+00:00"))
+        previous = node_id
+    result["nodes"] = nodes
+    result["current_node_id"] = previous
+    return result
+
+
+def roster_result(gateway_v1_watch_cases, count: int) -> dict:
+    result = _plain(
+        gateway_v1_watch_cases["over_five_lines"]["response"]["result"])
+    columns = ["Agent", "Status", "Attempt", "Provider", "Model", "Elapsed",
+               "Last activity (local)", "Checks", "Output"]
+    rows = []
+    for index in range(count):
+        if index == 0:
+            output = json.dumps({
+                "jsonrpc": "2.0", "method": "agent/output",
+                "params": {"text": "unbroken-roster " + "x" * 900},
+            })
+        elif index == 1:
+            output = "\n".join(f"roster line {line}" for line in range(1, 13))
+        elif index == 2:
+            output = ""
+        else:
+            output = f"agent-{index} finished its checks"
+        rows.append({
+            "attempt_id": f"attempt-{index}",
+            "cells": [
+                f"worker-agent-with-a-long-name-{index}", "running",
+                f"attempt-{index}",
+                f"very-long-provider-label-{index}-acme-international",
+                f"extremely-long-model-identifier-{index}-preview-build",
+                "1m 5s", "2026-11-17 11:09:59", "2/2", output,
+            ],
+            "logical_id": f"agent-{index}",
+        })
+    result["watch_snapshot"] = {"columns": columns, "rows": rows}
+    result["watch_text"] = "\n".join(
+        f"agent-{index} running" for index in range(count))
+    return result
+
+
+def write_status(tmp_path: Path, name: str, result: dict) -> Path:
+    path = tmp_path / f"{name}-status.json"
+    path.write_text(json.dumps(result), encoding="utf-8")
+    return path
+
+
 def derived_unequal_case(gateway_v1_graph_cases) -> dict:
     """A deeper fork branch built on the shared fork/join snapshot.
 
@@ -169,7 +315,9 @@ def test_fork_join_dom_draws_measured_connectors(
     for expected in (
         "fork branches sit side by side on one row",
         "join sits below both branches",
-        "join is horizontally between its branch centers",
+        "longest evidenced path is the left-aligned spine",
+        "dead-end branch stays right of the main spine",
+        "spine join stays aligned with the left lane",
         "visible directed connector count matches evidence edges",
         "each connector starts at a measured predecessor bottom",
         "arrow marker definition is present",
@@ -193,7 +341,8 @@ def test_unequal_depth_parallel_branches_converge(ui_server, tmp_path, monkeypat
                            status_file=status_file)
     names = {item["name"] for item in payload["results"] if item["ok"]}
     assert "branch with an extra node runs deeper" in names
-    assert "extra node stays in its branch lane" in names
+    assert "longest deep branch becomes the left spine" in names
+    assert "the shorter branch remains right of the spine" in names
     assert "unequal branches converge on the shared join" in names
     assert "six evidence connectors are drawn" in names
     assert "frontier has no fabricated successor" in names
@@ -249,7 +398,8 @@ def test_watch_table_output_previews_and_frozen_overlay(
         assert len(text.split("\n")) == 8
     if status_case == "watch_over_five_lines":
         names = {item["name"] for item in payload["results"] if item["ok"]}
-        assert "long output preview uses at most five lines including the marker" in names
+        assert "long output preview uses one compact visual line" in names
+        assert "long output is marked as compacted for display" in names
         assert "refresh cannot mutate the frozen overlay" in names
         assert "pointer movement into the overlay keeps it open" in names
         assert "Escape closes the overlay" in names
@@ -361,3 +511,246 @@ def test_model_capability_failure_popup_blocks_save(ui_server, tmp_path, monkeyp
                  fail_operation="models.catalog")
     operations = [item["operation"] for item in ui_server.request_log()]
     assert "settings.models.set" not in operations
+
+
+def test_failed_escalation_branch_stays_right_and_connected(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    status_file = write_status(
+        tmp_path, "failure", failure_result(gateway_v1_graph_cases))
+    payload = run_scenario(ui_server, "spine_failure", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "main spine excludes the failed dead-end branch",
+        "failed branch is right of the maintained spine",
+        "failed escalation remains attached to its known predecessor",
+        "connector from root to failed branch is drawn",
+        "failed branch is labelled off the main path",
+        "no fabricated successor is attached to the frontier",
+    ):
+        assert expected in names
+    observed = [item for item in ui_server.request_log()
+                if item["operation"] == "status.get"]
+    assert observed and observed[0]["run_id"] == "run-1"
+
+
+def test_equal_paths_and_concurrent_frontiers_are_deterministic(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    status_file = write_status(
+        tmp_path, "tie", tie_frontier_result(gateway_v1_graph_cases))
+    payload = run_scenario(ui_server, "graph_tie_frontier", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "equal-length paths break the tie by stable id order",
+        "chosen equal-length alternative becomes the left spine",
+        "unchosen equal alternative stays right of the spine",
+        "concurrent foreground picks the latest evidenced frontier",
+        "other concurrent branch stays visible and labelled active",
+        "concurrent branch stays right of the primary frontier",
+        "refresh keeps equal-path lane assignment deterministic",
+        "resize keeps equal-path lane assignment deterministic",
+        "wide resize preserves the same spine and endpoint",
+    ):
+        assert expected in names
+
+
+def test_scroll_and_selection_survive_refresh_and_async_detail(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    status_file = write_status(
+        tmp_path, "deep", deep_result(gateway_v1_graph_cases))
+    payload = run_scenario(ui_server, "scroll_selection", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "deep graph scrolls vertically",
+        "parallel branches force horizontal scrolling",
+        "refresh preserves the timeline vertical viewport",
+        "refresh preserves the timeline horizontal viewport",
+        "refresh preserves the selected historical node",
+        "selecting another node does not jump to the top",
+        "explicit return selects the current node",
+    ):
+        assert expected in names
+
+
+def test_recorded_markdown_output_viewer_uses_historical_attempt(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    status_file = write_status(
+        tmp_path, "outputs", output_result(gateway_v1_graph_cases))
+    payload = run_scenario(ui_server, "node_output_viewer", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "viewer renders the historical attempt's own document",
+        "viewer states the read is read-only",
+        "opening output preserved the timeline viewport",
+        "historical selection reads its own earlier attempt document",
+        "viewer shows the newly selected attempt's content",
+        "a node without recorded output shows an explicit unavailable state",
+    ):
+        assert expected in names
+    reads = [item for item in ui_server.request_log()
+             if item["operation"] == "node.output.read"]
+    assert [item["params"]["document"]["path"] for item in reads] == [
+        "/tmp/orch-runs/run-1/round-1/handover/w03-attempt-a1.md",
+        "/tmp/orch-runs/run-1/round-1/handover/w03-attempt-a2.md",
+    ]
+    assert [item["expected_revision"] for item in reads] == [None, None]
+
+
+@pytest.mark.parametrize("output_case", [
+    "missing_file", "stale_document", "unrecorded_reference"])
+def test_recorded_output_errors_are_reported_without_mutation(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases, output_case):
+    monkeypatch.setenv("ORCH_FAKE_OUTPUT_CASE", output_case)
+    status_file = write_status(
+        tmp_path, "outputs", output_result(gateway_v1_graph_cases))
+    payload = run_scenario(ui_server, "node_output_error", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "missing, stale or unrecorded output is reported inline" in names
+    assert "output error does not open a workflow-changing popup" in names
+    operations = [item["operation"] for item in ui_server.request_log()]
+    assert operations.count("node.output.read") == 1
+    assert "workflow.action" not in operations
+
+
+def test_plan_header_action_reads_canonical_plan_and_revision(
+        ui_server, tmp_path, monkeypatch):
+    payload = run_scenario(ui_server, "plan_panel", tmp_path, monkeypatch,
+                           status_case="plan_approved")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "approved-plan action sits on the development header line",
+        "approved-plan action wraps accessibly on a narrow screen",
+        "plan read uses the status canonical path",
+        "plan read never guesses the project-root plan",
+        "matching hash is labelled the approved revision",
+        "plan viewer exposes the observed and approved hashes",
+    ):
+        assert expected in names
+    reads = [item for item in ui_server.request_log()
+             if item["operation"] == "files.read"]
+    assert reads and reads[-1]["params"]["path"] == "/tmp/orch-gateway/plan.md"
+    assert reads[-1]["expected_revision"] is None
+    assert reads[-1]["run_id"] == "run-1"
+
+
+def test_changed_plan_draft_is_not_labelled_approved(
+        ui_server, tmp_path, monkeypatch):
+    payload = run_scenario(ui_server, "plan_panel", tmp_path, monkeypatch,
+                           status_case="plan_unapproved_draft")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "different current content is labelled an unapproved draft" in names
+    assert "matching hash is labelled the approved revision" not in names
+
+
+def test_unavailable_approval_identity_stays_honest(
+        ui_server, tmp_path, monkeypatch):
+    payload = run_scenario(ui_server, "plan_panel", tmp_path, monkeypatch,
+                           status_case="plan_approval_unavailable")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "unavailable approval identity is not labelled approved" in names
+
+
+def test_missing_plan_metadata_never_falls_back_to_project_root(
+        ui_server, tmp_path, monkeypatch):
+    payload = run_scenario(ui_server, "plan_panel", tmp_path, monkeypatch,
+                           status_case="plan_missing")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "missing plan metadata makes no fallback read" in names
+    assert "missing plan metadata is explained in place" in names
+    operations = [item["operation"] for item in ui_server.request_log()]
+    assert "files.read" not in operations
+
+
+def test_plan_save_uses_observed_hash_and_never_claims_approval(
+        ui_server, tmp_path, monkeypatch):
+    payload = run_scenario(ui_server, "plan_save", tmp_path, monkeypatch,
+                           status_case="plan_approved")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "plan save uses the observed document hash, never a zero hash" in names
+    assert "saving changed content never claims approval" in names
+    saves = [item for item in ui_server.request_log()
+             if item["operation"] == "files.save"]
+    assert saves and saves[0]["params"]["expected_document_sha256"] == "a" * 64
+    assert saves[0]["params"]["path"] == "/tmp/orch-gateway/plan.md"
+
+
+def test_stale_plan_save_reports_conflict_without_false_approval(
+        ui_server, tmp_path, monkeypatch):
+    monkeypatch.setenv("ORCH_FAKE_SAVE_STALE", "1")
+    payload = run_scenario(ui_server, "plan_save_stale", tmp_path, monkeypatch,
+                           status_case="plan_approved")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "stale save reports a typed conflict" in names
+    assert "stale save keeps the previously observed revision" in names
+
+
+def test_two_developments_read_their_own_canonical_plan(
+        ui_server, tmp_path, monkeypatch):
+    monkeypatch.setenv("ORCH_FAKE_STATUS_BY_RUN", json.dumps({
+        "run-1": "status_get_plan_approved",
+        "run-extra-1": "status_get_plan_unapproved_draft",
+    }))
+    monkeypatch.setenv("ORCH_FAKE_PLAN_PATH_BY_RUN", json.dumps({
+        "run-1": "/tmp/orch-runs/run-1/.plans/demo/plan.md",
+        "run-extra-1": "/tmp/orch-runs/run-extra-1/.plans/demo/plan.md",
+    }))
+    payload = run_scenario(ui_server, "plan_two_developments", tmp_path, monkeypatch,
+                           extra_slugs="second-development")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "second development reads its own canonical plan" in names
+    assert "first development reads only its own canonical plan" in names
+    reads = [item["params"]["path"] for item in ui_server.request_log()
+             if item["operation"] == "files.read"]
+    assert reads == [
+        "/tmp/orch-runs/run-extra-1/.plans/demo/plan.md",
+        "/tmp/orch-runs/run-1/.plans/demo/plan.md",
+    ]
+
+
+def test_status_panel_shows_complete_roster_at_desktop_sizes(
+        ui_server, tmp_path, monkeypatch, gateway_v1_watch_cases):
+    status_file = write_status(
+        tmp_path, "roster", roster_result(gateway_v1_watch_cases, 8))
+    payload = run_scenario(ui_server, "status_compact", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for width, height in ((1440, 900), (1920, 1080)):
+        assert f"status panel stays within a quarter viewport at {width}x{height}" in names
+        assert f"all agent rows are visible without scrolling at {width}x{height}" in names
+        assert f"long provider and model labels stay on one compact line at {width}x{height}" in names
+        assert f"output preview is capped to one visual line at {width}x{height}" in names
+        assert f"overlay retains the full unbroken observation at {width}x{height}" in names
+
+
+def test_status_panel_grows_and_scrolls_on_short_screen(
+        ui_server, tmp_path, monkeypatch, gateway_v1_watch_cases):
+    status_file = write_status(
+        tmp_path, "roster-large", roster_result(gateway_v1_watch_cases, 40))
+    payload = run_scenario(ui_server, "status_small", tmp_path, monkeypatch,
+                           status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "short viewport grows the panel beyond the quarter cap",
+        "grown panel remains bounded by the viewport",
+        "collapse control stays reachable at a short viewport",
+        "larger roster remains scrollable rather than silently clipped",
+        "all larger-roster rows exist in the table",
+        "the last agent row is reachable by scrolling",
+        "grown panel can still be collapsed",
+    ):
+        assert expected in names
+
+
+def test_late_output_reply_is_discarded_after_development_switch(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    monkeypatch.setenv("ORCH_FAKE_OUTPUT_DELAY_MS", "600")
+    status_file = write_status(
+        tmp_path, "outputs", output_result(gateway_v1_graph_cases))
+    payload = run_scenario(ui_server, "delayed_output_switch", tmp_path, monkeypatch,
+                           status_file=status_file, extra_slugs="second-development")
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    assert "late output reply for the previous development is discarded" in names

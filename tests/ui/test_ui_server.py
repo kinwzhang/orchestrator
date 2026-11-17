@@ -129,6 +129,26 @@ def test_markdown_endpoint_escapes_raw_html_and_active_links(ui_server):
     assert "&lt;script&gt;" in rendered
 
 
+def test_recorded_output_markdown_never_activates_unsafe_content():
+    text = (
+        "<iframe src=\"https://evil.example\"></iframe>\n\n"
+        "<script>fetch('https://evil.example')</script>\n\n"
+        "[file](file:///etc/passwd)\n\n"
+        "[data](data:text/html,<script>alert(1)</script>)\n\n"
+        "[js](javascript:alert(1))\n\n"
+        "![image](https://evil.example/pixel.png)\n")
+    rendered = render_markdown(text)
+    assert "<iframe" not in rendered
+    assert "<script>" not in rendered
+    assert "<img" not in rendered
+    assert 'href="file:' not in rendered
+    assert 'href="data:' not in rendered
+    assert 'href="javascript:' not in rendered
+    assert 'src="' not in rendered
+    assert "&lt;iframe" in rendered and "&lt;script&gt;" in rendered
+    assert "[file](file:///etc/passwd)" in rendered
+
+
 def test_markdown_renders_tables_and_code_as_literal_text():
     rendered = render_markdown(
         "| a | b |\n|---|---|\n| 1 | 2 |\n\n```\n<b>literal</b>\n```\n\n"
