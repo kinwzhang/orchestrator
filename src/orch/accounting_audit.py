@@ -85,6 +85,10 @@ def relevant_projection(state: RunState, events: list[dict]) -> dict:
                     "outcomes": [
                         outcome.model_dump(mode="json") for outcome in assignment.outcomes
                     ],
+                    "system_check_outcomes": [
+                        outcome.model_dump(mode="json")
+                        for outcome in assignment.system_check_outcomes
+                    ],
                 }
                 for assignment in issue.assignments
             ],
@@ -107,6 +111,7 @@ def relevant_projection(state: RunState, events: list[dict]) -> dict:
         "round": state.round,
         "phase": state.phase,
         "stage": state.stage,
+        "candidate": (state.candidate or {}).get("sha"),
         "issues": issues,
         "workers": workers,
         "activity": activity,
@@ -122,12 +127,31 @@ def evidence_digest(state: RunState, events: list[dict]) -> str:
 
 
 def _expected_from_outcomes(assignment) -> dict[str, int]:
+    """Counters proven by retained review and system-check outcomes.
+
+    A review outcome and a system-check outcome can describe the same repair
+    ordinal; the union counts it once. Failed charges are deduplicated the same
+    way so neither path can double-charge.
+    """
     outcomes = assignment.outcomes
+    system = assignment.system_check_outcomes
+    repairs = {outcome.repair_ordinal for outcome in outcomes
+               if outcome.repair_ordinal > 0}
+    repairs |= {outcome.repair_ordinal for outcome in system}
+    failed = {outcome.repair_ordinal for outcome in outcomes
+              if outcome.charged_failed_repair}
+    failed |= {outcome.repair_ordinal for outcome in system
+               if outcome.charged_failed_repair}
+    # A system check can record an unsuccessful repair while the canonical
+    # failed ordinal carries the budget charge. Count it only when that
+    # retained ordinal proves the charge, never from absence.
+    retained_failed = set(assignment.failed_repair_ordinals or [])
+    failed |= {outcome.repair_ordinal for outcome in system
+               if outcome.result == "unsuccessful"
+               and outcome.repair_ordinal in retained_failed}
     return {
-        "repairs": len({outcome.repair_ordinal for outcome in outcomes
-                        if outcome.repair_ordinal > 0}),
-        "failed_repairs": len({outcome.repair_ordinal for outcome in outcomes
-                               if outcome.charged_failed_repair}),
+        "repairs": len(repairs),
+        "failed_repairs": len(failed),
         "review_rounds": len({outcome.review_transaction for outcome in outcomes
                               if outcome.charged_review_round}),
     }
@@ -204,15 +228,49 @@ def compute_audit(store: StateStore, state: RunState, *, candidate_commit: str) 
             recorded[f"repairs:{assignment_id}"] = recorded_repairs
             recorded[f"failed_repairs:{assignment_id}"] = recorded_failed
             recorded[f"review_rounds:{assignment_id}"] = recorded_rounds
-            if assignment.outcomes:
-                derived = _expected_from_outcomes(assignment)
+            has_outcomes = bool(assignment.outcomes or assignment.system_check_outcomes)
+            derived: dict[str, int] = {}
+            proven_failed = False
+            if has_outcomes:
+                counted = _expected_from_outcomes(assignment)
+                derived["repairs"] = counted["repairs"]
+                derived["failed_repairs"] = counted["failed_repairs"]
+                derived["review_rounds"] = counted["review_rounds"]
+                proven_failed = True
             else:
-                derived = {"repairs": 0, "failed_repairs": 0, "review_rounds": 0}
-                if recorded_repairs or recorded_failed or recorded_rounds:
+                # Historical records may predate retained outcomes. Journal and
+                # activity evidence prove an actual dispatched repair; absence is
+                # never silently converted into an expected zero.
+                dispatches = [record for record in state.activity
+                              if record.issue_id == identity
+                              and record.assignment_id == assignment_id
+                              and record.kind == "dispatch"]
+                if dispatches:
+                    derived["repairs"] = len(dispatches)
+                    event_ids.update(
+                        event["id"] for event in events
+                        if event.get("kind") == "worker_check_failed"
+                        and event.get("agent") == issue.worker
+                        and isinstance(event.get("id"), int))
+                    passed = any(
+                        "pass" in " ".join(transition.evidence)
+                        for transition in issue.lifecycle_history
+                        if transition.to_status == "finished")
+                    if passed:
+                        derived["failed_repairs"] = 0
+                        proven_failed = True
+                elif recorded_repairs or recorded_failed or recorded_rounds:
                     inconclusive = True
-            expected[f"repairs:{assignment_id}"] = derived["repairs"]
-            expected[f"failed_repairs:{assignment_id}"] = derived["failed_repairs"]
-            expected[f"review_rounds:{assignment_id}"] = derived["review_rounds"]
+            for counter, value in derived.items():
+                expected[f"{counter}:{assignment_id}"] = value
+            if (proven_failed and derived.get("failed_repairs") == 0
+                    and recorded_failed > 0 and assignment.failed_repair_ordinals):
+                discrepancies.append(AccountingDiscrepancy(
+                    kind="unsupported_failed_repair_charge", issue_id=identity,
+                    detail=(f"Assignment {assignment_id} charges failed repair ordinal(s) "
+                            f"{sorted(assignment.failed_repair_ordinals)} although the "
+                            "retained check evidence records a successful repair"),
+                ))
 
             ordinals = [outcome.repair_ordinal for outcome in assignment.outcomes]
             duplicates = sorted({value for value in ordinals if ordinals.count(value) > 1})
@@ -249,13 +307,17 @@ def compute_audit(store: StateStore, state: RunState, *, candidate_commit: str) 
                     detail=(f"Assignment {assignment_id} has {dispatch_count} recorded dispatch "
                             f"activities but only {recorded_repairs} repairs"),
                 ))
-            if (derived["repairs"] != recorded_repairs
-                    or derived["failed_repairs"] != recorded_failed):
+            repairs_disagree = ("repairs" in derived
+                                and derived["repairs"] != recorded_repairs)
+            failed_disagree = (proven_failed
+                               and derived.get("failed_repairs") != recorded_failed)
+            if repairs_disagree or failed_disagree:
                 discrepancies.append(AccountingDiscrepancy(
                     kind="counter_outcome_mismatch", issue_id=identity,
                     detail=(f"Assignment {assignment_id} counters (repairs={recorded_repairs}, "
-                            f"failed={recorded_failed}) disagree with retained outcomes "
-                            f"(repairs={derived['repairs']}, failed={derived['failed_repairs']})"),
+                            f"failed={recorded_failed}) disagree with retained or journal "
+                            f"evidence (repairs={derived.get('repairs', 'unavailable')}, "
+                            f"failed={derived.get('failed_repairs', 'unavailable')})"),
                 ))
             if identity in finished_events:
                 finish_id = finished_events[identity]
@@ -315,9 +377,16 @@ def compute_audit(store: StateStore, state: RunState, *, candidate_commit: str) 
 
 
 def _check_retention(state: RunState, events: list[dict], discrepancies: list) -> None:
-    reopen = max((event.get("id", 0) for event in events
-                  if event.get("kind") == "feature_reopened"), default=None)
-    if reopen is None:
+    """Audit every reopen interval, not only the latest one.
+
+    An earlier redispatch of a retained worker stays visible after a later
+    reopen. Each interval between consecutive reopen events is checked against
+    the approved retained inventory, so new planning cannot hide the violation.
+    """
+    reopens = sorted(event.get("id") for event in events
+                     if event.get("kind") == "feature_reopened"
+                     and isinstance(event.get("id"), int))
+    if not reopens:
         return
     specs = _manifest_specs(state)
     for worker_id, spec in specs.items():
@@ -340,16 +409,24 @@ def _check_retention(state: RunState, events: list[dict], discrepancies: list) -
                 kind="retention_commit_mismatch",
                 detail=f"Retained worker {worker_id} commit does not match its reviewed commit",
             ))
-        later_dispatches = [event for event in events
-                            if event.get("agent") == worker_id
-                            and event.get("kind") == "dispatch_intent"
-                            and isinstance(event.get("id"), int) and event["id"] > reopen]
-        if later_dispatches:
-            discrepancies.append(AccountingDiscrepancy(
-                kind="retained_worker_redispatched",
-                detail=f"Retained worker {worker_id} was redispatched after reopen",
-                event_ids=[event["id"] for event in later_dispatches],
-            ))
+        intervals = []
+        for index, reopen in enumerate(reopens):
+            end = reopens[index + 1] if index + 1 < len(reopens) else None
+            intervals.append((reopen, end))
+        for reopen, end in intervals:
+            later_dispatches = [event for event in events
+                                if event.get("agent") == worker_id
+                                and event.get("kind") == "dispatch_intent"
+                                and isinstance(event.get("id"), int)
+                                and event["id"] > reopen
+                                and (end is None or event["id"] < end)]
+            if later_dispatches:
+                discrepancies.append(AccountingDiscrepancy(
+                    kind="retained_worker_redispatched",
+                    detail=(f"Retained worker {worker_id} was redispatched after reopen "
+                            f"interval beginning at event {reopen}"),
+                    event_ids=[event["id"] for event in later_dispatches],
+                ))
 
 
 def _manifest_specs(state: RunState) -> dict[str, dict]:
@@ -416,8 +493,15 @@ def _write_report(store: StateStore, state: RunState, audit: AccountingAudit,
     return path
 
 
-def audit_is_current(store: StateStore, state: RunState, audit: AccountingAudit) -> bool:
-    """An audit is current only while its evidence projection is unchanged."""
+def audit_is_current(store: StateStore, state: RunState, audit: AccountingAudit,
+                     candidate_commit: str | None = None) -> bool:
+    """An audit is current only while its evidence projection is unchanged.
+
+    Passing the candidate also refuses a clean conclusion produced for a
+    different assembled candidate even when all counters happen to match.
+    """
+    if candidate_commit is not None and audit.candidate_commit != candidate_commit:
+        return False
     events = store.events(state.run_id)
     return evidence_digest(state, events) == audit.evidence_digest
 

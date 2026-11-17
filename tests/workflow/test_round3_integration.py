@@ -102,7 +102,10 @@ def test_audit_detects_unsupported_increment_and_duplicate_charge(tmp_path):
     assert audit.result == "discrepant"
     assert "duplicate_failed_charge" in kinds
     assert "failed_charge_mismatch" in kinds
-    assert "counter_outcome_mismatch" in kinds
+    # No retained outcome, dispatch or check evidence proves the expected
+    # count, so absence is reported as inconclusive rather than an expected zero.
+    assert "counter_outcome_mismatch" not in kinds
+    assert "repairs:i-0" not in audit.expected_counts
 
 
 def test_audit_invalidates_when_relevant_evidence_changes(tmp_path):
@@ -184,6 +187,35 @@ def test_gateway_status_read_is_pure_and_exposes_run_revision(tmp_path, capsys):
     response = json.loads(captured.out)
     assert response["result"]["run"]["revision"] == "run:demo-1:1"
     assert response["result"]["run"]["stage"] == "WORK"
+    assert (store.run_dir("demo-1") / "state.json").read_bytes() == before
+
+
+def test_gateway_status_exposes_structured_watch_snapshot(tmp_path, capsys):
+    store, _ = _gateway_run(tmp_path)
+    state = store.load("demo-1")
+    state.workers = {"w1": {
+        "status": "running", "attempt": 2, "attempt_id": "w1-1-2",
+        "started_at": "2026-11-16T00:00:00+00:00",
+        "activity": "2026-11-16T00:00:00+00:00", "provider": "stub",
+        "model": "fake", "checks": "pass", "log": "",
+    }}
+    store.save(state)
+    store.event("demo-1", "process_completed", agent="w1", attempt="w1-1-2",
+                exit_code=0, duration_seconds=12.5)
+    before = (store.run_dir("demo-1") / "state.json").read_bytes()
+    path = _request(store, "status.get")
+    assert main(["--data-dir", str(store.data_dir), "gateway", "request", "--input",
+                 str(path)]) == 0
+    response = json.loads(capsys.readouterr().out)
+    snapshot = response["result"]["watch_snapshot"]
+    assert snapshot["columns"] == ["Agent", "Status", "Attempt", "Provider", "Model",
+                                   "Elapsed", "Last activity (local)", "Checks", "Output"]
+    assert snapshot["rows"][0]["logical_id"] == "w1"
+    assert snapshot["rows"][0]["attempt_id"] == "w1-1-2"
+    assert snapshot["rows"][0]["cells"][1] == "done"
+    assert float(snapshot["rows"][0]["cells"][5]) == 12.5
+    assert len(snapshot["rows"][0]["cells"]) == 9
+    # Reading status never saves state or advances the workflow.
     assert (store.run_dir("demo-1") / "state.json").read_bytes() == before
 
 

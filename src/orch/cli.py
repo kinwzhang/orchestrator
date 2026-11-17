@@ -990,7 +990,25 @@ def _watch_text(store: StateStore, run_id: str) -> str:
 
 
 def _status_with_watch(store: StateStore, status):
-    return status.model_copy(update={"watch_text": _watch_text(store, status.run.id)})
+    """Attach the exact watch observation and its structured row snapshot.
+
+    Both come from the same read-only builder as the ``orch watch`` command, so
+    the console and the browser cannot derive different attempts or statuses.
+    """
+    from orch.contracts import GatewayWatchRow, GatewayWatchSnapshot
+    from orch.watch import WATCH_COLUMNS, watch_rows
+
+    rows = watch_rows(store, status.run.id)
+    snapshot = GatewayWatchSnapshot(rows=[
+        GatewayWatchRow(logical_id=row["logical_id"], attempt_id=row["attempt_id"],
+                        cells=row["cells"])
+        for row in rows
+    ])
+    assert tuple(snapshot.columns) == tuple(WATCH_COLUMNS)
+    return status.model_copy(update={
+        "watch_text": _watch_text(store, status.run.id),
+        "watch_snapshot": snapshot,
+    })
 
 
 def _gateway_status_of(store, state, feature):
