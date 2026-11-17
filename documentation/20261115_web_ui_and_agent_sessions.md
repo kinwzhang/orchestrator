@@ -31,14 +31,28 @@ requirement Markdown, then offers Start planning Q&A. It does not substitute a b
 directory tree or file upload for the native picker.
 
 Within a development, the timeline is a connected top-to-bottom causal graph rather
-than a flat list of cards. Nodes are measured boxes placed in causal ranks: an arrow
-is drawn from the bottom of each evidenced predecessor to the top of its successor,
-with a visible arrowhead. Parallel branches sit side by side on the same rank, may
-have different depths, and converge visibly on the later shared node. Retries follow
-their own failed attempt instead of an unrelated neighbour. When causal evidence is
-missing from older records, the gap is labelled as unavailable, the node is not
-linked by array position and no branch is invented. Future placeholders are kept
-separate from the evidenced graph and never gain a fabricated successor or edge.
+than a flat list of cards. Nodes are measured boxes placed in causal ranks: a
+directed routed connector is drawn from the bottom of each evidenced predecessor to
+the top of its successor, and every single relationship carries its own visible
+arrowhead. Parallel branches sit side by side on the same rank, may have different
+depths, and converge visibly on the later shared node. Retries follow their own
+failed attempt instead of an unrelated neighbour. When causal evidence is missing
+from older records, the gap is labelled as unavailable, the node is not linked by
+array position and no branch is invented. Future placeholders are kept separate
+from the evidenced graph and never gain a fabricated successor or edge.
+
+Connector routing is obstacle-aware. Each relationship is assigned its own stable
+horizontal approach track below its source and above its target, plus its own
+vertical channel in the gutter beside the target column, ordered by source and
+destination identity. Long edges travel around intervening node bodies instead of
+through them; unrelated horizontal runs never share one collinear line; a crossing
+over an unrelated line is drawn with a visible bridge gap rather than a junction.
+A real fork leaves distinct source ports and a real join arrives on distinct target
+ports with enough spacing for each arrowhead, so a multi-parent node never shares
+one arrow among several relationships. When the graph is denser the gutters, row
+gaps and scrollable canvas grow instead of dropping an edge, sharing a false trunk
+or moving a dead-end branch onto the main spine. Selection, refresh, resize and
+scrolling do not change the routing policy.
 
 The longest evidenced causal path that leads to the current node is drawn as a stable
 left-aligned main spine. When the recorded current node is absent, the primary endpoint
@@ -68,10 +82,11 @@ viewer reports missing, changed or unrecorded references in place without changi
 workflow. Selecting an earlier node pins that historical view; the Return action
 resumes the current node, and refresh, detail loading and output reading never silently
 follow history, reset the timeline viewport or drop the selected node. Only an explicit
-navigation action moves the timeline to the current node. Chat, Save and Send appear
-only when the selected current node is the planner or a human-feedback node that
-accepts input. Other agent nodes show their permitted activity and output without
-input controls, and no unrelated stream stays visible.
+navigation action moves the timeline to the current node. Planner chat, Save, Send and
+Approve appear only when the selected current node is the planner. The testing-feedback
+editor appears only for the exact authoritative current human-test gate; other agent
+nodes, historical NOTIFY visits and an unavailable gate show their permitted activity
+and output without input controls, and no unrelated stream stays visible.
 
 The development name carries an auto-updating status label, and the approved-plan action
 sits at the far right of that same header line, wrapping accessibly on narrow screens.
@@ -122,6 +137,37 @@ The interaction area keeps only the last five user prompts and direct assistant
 replies for display. Intermediate tool activity is transient, and hidden reasoning is
 never shown or stored. The canonical question-and-answer record remains a separate,
 fully retained product record.
+
+## Current human-test feedback
+
+When the run is awaiting human testing, the authoritative current NOTIFY gate is
+identified from the run record, not from browser selection, list order, a matching
+card label or the newest timestamp. That exact node is labelled as awaiting human
+testing and, when selected, shows the testing-feedback editor with Save and Send.
+Earlier NOTIFY visits, including ones with the same label, remain historical and
+read-only: they keep their retained activity and output but never gain active
+feedback, Approve or Next controls. If the current identity is absent or ambiguous,
+the interface says so honestly and offers no feedback controls rather than
+synthesizing a gate.
+
+The editor loads the complete canonical feedback document for that exact run,
+candidate hash, cycle and visited gate. Multiline wording and explicit corrections
+are saved as versioned evidence without erasing earlier saved versions. Saving uses
+the hash of the document that was actually observed (or the empty-document marker on
+first creation) and the latest saved version for this gate; a concurrent change or a
+moved gate is reported as a typed conflict with reload guidance, and the unsaved
+draft is retained. Saving needs no model capability and never starts a conversation.
+
+Send first saves any changed text and then submits that exact durable saved version
+to a planner-capable testing-feedback conversation bound to the same gate context.
+The interface labels saved, submitted and consumed separately and never presents any
+of them as accepted. A missing, busy or failed conversation leaves the saved version
+and the editor text intact and reports that the submission did not happen; it does
+not promise a concurrent turn. Feedback actions never approve execution, accept
+delivery, advance a stage, reopen work or dispatch repairs. Selecting away and back,
+refresh, reconnect and a restarted browser or server reload the durable document and
+version; an auto-refresh never overwrites an unsaved draft, and a late reply for a
+previous development or gate cannot replace the current editor.
 
 Save persists the edited text through the shared answer path and requests a visible
 reread notice in the chatbox. Send records and delivers the raw text once. The
@@ -222,25 +268,36 @@ and cancellation behaviour, loopback token and origin rejection, gateway proxyin
 error mapping, safe Markdown rendering of untrusted documents, and real Chrome DOM
 scenarios for the shell, measured directed graph geometry with a left-aligned main
 spine, right-hand dead and failed branches, unequal branch depths, a multi-edge join,
-retry and legacy-gap presentation without fabricated edges, viewport and selection
-preservation across refresh and asynchronous detail loads, delayed replies after a
-development switch, historical recorded-output reading with its own attempt document,
-missing/stale/unrecorded output errors, the header plan action with canonical paths and
-approved-versus-draft hashing, observed-hash saving and stale-save reporting, node
-selection and interaction visibility, pinned history across graph rerenders, the
-left-graph/right-detail workspace, collapsed and quarter-height status panel with a
-complete desktop roster, compact long labels and one-line output previews, taller
-bounded overflow on short screens, independent scrolling, the structured watch table
-with zero/low/multi-line output observations, frozen output overlay behaviour during
-refresh, Next placement and request count, elapsed-time rules including the planner
-exception, collapse arrows and panel resizing, global archive save and reload without a
-selected development, valid slug generation and collision handling, unchanged absolute
-paths, retry identity reuse, and the announced real bound address for a zero or
-explicit port. Tests use stub adapters and golden gateway fixtures; no live or paid
-model call is made.
+retry and legacy-gap presentation without fabricated edges, obstacle-aware routing
+with distinct ports, separate tracks, bridged crossings and a long side edge around
+the spine at narrow and wide sizes, stable routing through refresh, resize, selection
+and scroll, viewport and selection preservation across refresh and asynchronous
+detail loads, delayed replies after a development switch, historical recorded-output
+reading with its own attempt document, missing/stale/unrecorded output errors, the
+header plan action with canonical paths and approved-versus-draft hashing,
+observed-hash saving and stale-save reporting, node selection and interaction
+visibility, pinned history across graph rerenders, the current human-test gate with
+its versioned feedback editor, save-before-submit, saved/submitted labels that are
+never accepted, read-only historical NOTIFY visits, unavailable-gate honesty,
+first-creation empty-document handling, capability and busy failures that retain the
+saved version and draft, stale-document and stale-gate conflicts with draft
+preservation, draft survival across selection and refresh, the left-graph/right-detail
+workspace, collapsed and quarter-height status panel with a complete desktop roster,
+compact long labels and one-line output previews, taller bounded overflow on short
+screens, independent scrolling, the structured watch table with zero/low/multi-line
+output observations, frozen output overlay behaviour during refresh, Next placement
+and request count, elapsed-time rules including the planner exception, collapse
+arrows and panel resizing, global archive save and reload without a selected
+development, valid slug generation and collision handling, unchanged absolute paths,
+retry identity reuse, and the announced real bound address for a zero or explicit
+port. Tests use stub adapters and golden gateway fixtures; no live or paid model call
+is made.
 
 No Windows UI verification is claimed from Fedora. Native desktop picker usability,
-native dialog appearance, the browser on the operator desktop and the real gateway's
-resolution of actual historical plan and output references remain operator or
-integration evidence rather than automated proof. The browser tests prove DOM geometry
-and interaction in headless Chrome, not human visual acceptance.
+native dialog appearance, the browser on the operator desktop, the real workflow's
+current-gate projection, durable feedback versioning and delivery receipts, and the
+real gateway's resolution of actual historical plan and output references remain
+operator or integration evidence rather than automated proof. Browser tests use
+shared golden responses served through the real loopback server; they prove DOM
+geometry and interaction in headless Chrome, not the production gateway or human
+visual acceptance.
