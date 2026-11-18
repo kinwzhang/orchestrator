@@ -99,6 +99,7 @@
     "revision": {
       "anyOf": [
         {
+          "minLength": 1,
           "type": "string"
         },
         {

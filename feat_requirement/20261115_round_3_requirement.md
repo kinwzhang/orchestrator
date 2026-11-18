@@ -487,3 +487,46 @@ edit, reload, save and send recovery. Initial Save/Reload success does not pass 
 subsequently failed external-edit recovery case, and Send remains unconfirmed
 until the operator records it. Renewed operator approval and start, independent
 review and later human acceptance remain separate mandatory gates.
+
+## R8 cycle-seven revision-authority amendment — 20261118
+
+The cycle-seven human retest reported two failed outcomes and no overall acceptance.
+The timeline connector detour still does not look correct. Feedback Save reported
+success, the first "Send to planner" then failed with a stale run revision, and a
+subsequent Save of edited feedback failed as well. The earlier Save and Reload
+success remains historical evidence for that simpler path; it does not cover
+conversation startup, the first Send or recovery after the stale error.
+
+Run revision, feedback document hash, context-local saved answer version and
+submission/delivery identity are distinct bindings. A successful conversation start
+that changes durable run state must return the post-effect run revision, and the
+next dependent save or send must use that authority. Every other successful
+run-scoped mutation reports the current observed run authority, including when the
+operation did not advance state; settings keep the configuration revision and
+development creation keeps the registry revision. Status and feedback reads report
+the authority of the same coherent observation that produced their gate, hash and
+version, and must not mix a new revision with an older snapshot.
+
+Older successful observations with no revision stay readable as unknown authority,
+never as revision zero, and cannot authorize a mutation. Reload must recover run
+authority as well as the document hash and latest saved version, while preserving
+saved text, history and an unsaved draft. After a real stale conflict the operator
+must be offered an explicit bounded recovery; no automatic retry of an arbitrary
+mutation, hidden overwrite, submission of changed bytes, resend of an unknown
+delivery or duplicate model turn is acceptable. Replayed responses remain
+historical and must not regress the interface, and errors never grant authority.
+
+The timeline repair keeps all R7 geometry requirements: direct aligned connectors,
+compact local fork and join paths, true arrowheads, distinct arrival ports, no node
+overlap or false junction, obstacle detours only when required, a stable left main
+spine and preserved scroll and tracing. Diagnosis must capture the current serving
+candidate and rendered geometry rather than assuming an earlier shape.
+
+Evidence must come from the delivered browser through the loopback server and the
+production command gateway to a stub broker: Save version one, start the first
+feedback conversation, Send exactly that saved version once, edit, and Save version
+two, with delayed observations, duplicate clicks and genuine competing writes, each
+request and response revision bound to the tested candidate and the durable state
+read back independently. Separately provided fixtures alone do not satisfy this.
+Renewed operator approval and start, independent review and later human acceptance
+remain mandatory separate gates.

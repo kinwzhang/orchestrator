@@ -21,6 +21,7 @@ from orch.contracts import (
 HERE = Path(__file__).resolve().parent
 RUN_ID = "run-1"
 REVISION = f"run:{RUN_ID}:7"
+REVISION_AFTER = f"run:{RUN_ID}:8"
 REGISTRY = "registry:3"
 CONFIG = "config:" + "c" * 64
 SHA = "a" * 64
@@ -351,10 +352,15 @@ def error(category: str, code: str, message: str, retryable: bool = False) -> di
             "retryable": retryable, "details": {}}
 
 
+_UNSET = object()
+
+
 def case(name: str, operation: str, params: dict, result: dict, *,
-         run_id: str | None = RUN_ID, revision: str | None = None) -> dict:
+         run_id: str | None = RUN_ID, revision: str | None = None,
+         response_revision: object = _UNSET) -> dict:
     request = make_request(name, operation, params, run_id=run_id, revision=revision)
-    response = make_response(operation, request, result, revision=revision)
+    answered_revision = revision if response_revision is _UNSET else response_revision
+    response = make_response(operation, request, result, revision=answered_revision)
     return {"request": request, "response": response, "exit_status": 0}
 
 
@@ -377,13 +383,16 @@ add("development_create_success", case(
      "requirement_path": "/tmp/project/feat_requirement/demo.md", "target_ref": None},
     {"run": run()}, run_id=None, revision=REGISTRY))
 add("status_get_success", case(
-    "status_get", "status.get", {}, status()))
+    "status_get", "status.get", {}, status(), response_revision=REVISION))
 add("status_get_fork_join", case(
     "status_get_fork_join", "status.get", {}, fork_join_status()))
 add("status_get_retry", case(
     "status_get_retry", "status.get", {}, retry_status()))
 add("status_get_legacy", case(
     "status_get_legacy", "status.get", {}, legacy_status()))
+add("status_get_legacy_null_revision", case(
+    "status_get_legacy_null_revision", "status.get", {}, legacy_status(),
+    response_revision=None))
 add("status_get_watch_empty", case(
     "status_get_watch_empty", "status.get", {}, watch_empty_status()))
 add("status_get_watch_five_lines", case(
@@ -404,7 +413,8 @@ add("workflow_action_success", case(
 add("conversation_start_success", case(
     "conversation_start", "conversation.start",
     {"purpose": "planning", "adapter": "opencode", "resume_id": None},
-    {"conversation": conversation()}, revision=REVISION))
+    {"conversation": conversation()}, revision=REVISION,
+    response_revision=REVISION_AFTER))
 add("conversation_attach_success", case(
     "conversation_attach", "conversation.attach", {"conversation_id": "conv-1"},
     {"conversation": conversation()}))
@@ -455,7 +465,8 @@ add("feedback_get_success", case(
     "feedback_get", "feedback.get", {"context": feedback_context()},
     {"context": feedback_context(), "document": ref("testing-feedback.md"),
      "text": "# Testing feedback\n\nfirst line\n\nsecond line\n",
-     "answer": feedback_answer(), "latest_answer_version": 1}))
+     "answer": feedback_answer(), "latest_answer_version": 1},
+    response_revision=REVISION))
 add("feedback_get_empty", case(
     "feedback_get_empty", "feedback.get", {"context": feedback_context()},
     {"context": feedback_context(), "document": None, "text": "", "answer": None,
@@ -489,6 +500,19 @@ add("feedback_save_first_version", case(
     {"context": feedback_context(), "text": "first line\n\nsecond line\n",
      "expected_document_sha256": "0" * 64, "prior_answer_version": None},
     {"context": feedback_context(), "answer": feedback_answer()}, revision=REVISION))
+replay_request = make_request(
+    "feedback_save_replay", "feedback.save",
+    {"context": feedback_context(), "text": "first line\n\nsecond line\n",
+     "expected_document_sha256": "0" * 64, "prior_answer_version": None},
+    revision=REVISION)
+add("feedback_save_replay", {
+    "request": replay_request,
+    "response": make_response(
+        "feedback.save", replay_request,
+        {"context": feedback_context(), "answer": feedback_answer()},
+        revision=REVISION, replayed=True),
+    "exit_status": 0,
+})
 add("feedback_save_correction", case(
     "feedback_save_correction", "feedback.save",
     {"context": feedback_context(), "text": "corrected wording\n",
@@ -525,7 +549,8 @@ add("conversation_start_feedback_success", case(
     {"conversation": {"id": "conv-feedback",
                       "attempt_id": "feedback-6-visit-notify-6", "adapter": "opencode",
                       "adapter_session_id": "session-feedback", "state": "ready",
-                      "resumed": False}}, revision=REVISION))
+                      "resumed": False}}, revision=REVISION,
+     response_revision=REVISION_AFTER))
 feedback_stale_request = make_request(
     "feedback_stale_context", "feedback.get", {"context": feedback_context()})
 add("feedback_stale_context", {

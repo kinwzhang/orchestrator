@@ -2820,6 +2820,15 @@ NULL_REVISION_OPERATIONS = frozenset({
     "development.list", "operation.receipt", "models.catalog", "files.pick",
 })
 
+# Successful run-scoped responses that must report the current observed run
+# authority. This is derived from the existing operation sets rather than a second
+# authority domain: settings mutations keep their config revision and development
+# creation keeps the registry revision. A legacy observation may still omit the
+# revision; it stays readable but cannot supply mutation authority.
+RUN_AUTHORITY_OPERATIONS = frozenset(
+    (MUTATING_OPERATIONS & RUN_BOUND_OPERATIONS) | {"status.get", "feedback.get"}
+)
+
 GATEWAY_ERROR_CODES: tuple[str, ...] = (
     "invalid_request", "unsupported_version", "stale_revision", "stale_document",
     "idempotency_conflict", "approval_required", "capability_unavailable",
@@ -3776,7 +3785,7 @@ class GatewayResponse(StrictModel):
     request_id: str
     operation: str
     run_id: str | None = None
-    revision: str | None = None
+    revision: str | None = Field(default=None, min_length=1)
     replayed: bool = False
     result: dict | None = None
     error: GatewayError | None = None
