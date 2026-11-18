@@ -371,3 +371,60 @@ configuration and stub agents, and includes real browser requests through the
 loopback server to the production command-line gateway for the current gate,
 historical read-only visits, first save, reload and staleness. It does not prove
 real broker model replies, native desktop appearance or human acceptance.
+
+## External-edit recovery for feedback (round seven)
+
+The feedback read and the status projection now report the latest durable saved
+version for the exact current gate independently of whether its saved answer still
+matches the bytes on disk. If the canonical feedback document changed outside the
+editor, the observation still names the latest saved version but suppresses the
+matching answer so the interface cannot present external bytes as a saved answer.
+Reads remain read-only: reloading never creates a version, never imports external
+text and never changes lifecycle evidence. A legacy observation that carries no
+version metadata is reported as unknown rather than as version zero.
+
+When saving after an external edit, the gateway requires the refreshed document
+hash and the context-local latest version, then records the new text as the next
+monotonic version. The external base content and hash are preserved as provenance
+before the canonical document is replaced, secrets are redacted first, and earlier
+versions and their immutable copies remain durable. A missing document with saved
+history is reported honestly; recreating it starts another version instead of
+resetting or losing that history. Version history is kept per exact gate, so a
+later cycle starts its own history without erasing the earlier one.
+
+Send submits exactly one explicitly saved version, and the planner-consumed input
+points at that version's immutable copy and recorded hash rather than the mutable
+canonical file. A later external edit, including one that lands while the message
+is being delivered, cannot substitute different bytes under the old version. The
+reread notice names the same immutable copy, hash and version, and retains the
+canonical document only as context. Replaying an already submitted version returns
+its original result without a second turn; pending or uncertain deliveries stay
+interrupted until reconciled. A new save or submit request has a new identity,
+while retries of the same request return the original response. None of these
+actions approves execution, accepts delivery, advances a stage, reopens work or
+dispatches a repair.
+
+The node detail offers an explicit keep-draft or replace-with-canonical choice
+after external divergence; reload keeps a dirty draft and its base, refresh
+updates the observed hash and latest version, and a page restart or reconnect
+restores the durable history and text. Producing or replacing a draft never saves
+automatically.
+
+Operator checks remain the documented fresh-process commands:
+
+```bash
+uv run orch status <slug> --json
+uv run orch watch <slug> --json
+uv run orch ui
+```
+
+Round-seven automated evidence uses temporary stores, isolated configuration and
+stub broker or stand-in live broker records. It includes real loopback HTTP to the
+production command-line gateway and real headless Chrome performing a first save,
+an external edit of the canonical file, reload with a retained dirty draft, an
+explicit keep choice, a second save with the refreshed hash and prior version, a
+page reconnect, and independent read-back of canonical bytes, version copies,
+provenance, receipts and the lifecycle. It also covers the delivery race where the
+canonical file changes between submission validation and broker consumption. It
+does not prove real model replies, native desktop appearance, Windows behaviour or
+human acceptance. Automated and prior evidence is not human acceptance.

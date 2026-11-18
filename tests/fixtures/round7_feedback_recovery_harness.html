@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>orch round-seven external-edit recovery harness</title>
+</head>
+<body>
+  <iframe id="app" src="/" width="1280" height="900"></iframe>
+  <pre id="results">PENDING</pre>
+  <script>
+    "use strict";
+    const frame = document.getElementById("app");
+    const results = [];
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    function check(name, ok) { results.push({ name, ok: Boolean(ok) }); }
+    function doc() { return frame.contentDocument; }
+    function win() { return frame.contentWindow; }
+    function byId(id) { return doc().getElementById(id); }
+    function setValue(id, value) {
+      const element = byId(id);
+      element.value = value;
+      element.dispatchEvent(new (win().Event)("input", { bubbles: true }));
+    }
+    async function waitFor(fn, timeout = 30000) {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        try { if (fn()) return true; } catch (error) { /* frame not ready */ }
+        await sleep(60);
+      }
+      throw new Error("waitFor timed out");
+    }
+    function testState() { return win().__orchTest; }
+    function token() {
+      return doc().querySelector('meta[name="orch-token"]').content;
+    }
+    function requestId() {
+      if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+      return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (value) => {
+        const random = Math.floor(Math.random() * 16);
+        const digit = value === "x" ? random : ((random & 0x3) | 0x8);
+        return digit.toString(16);
+      });
+    }
+    async function callGateway(operation, params) {
+      const status = testState().status;
+      const response = await fetch("/api/request", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Orch-Token": token(),
+        },
+        body: JSON.stringify({
+          version: 1,
+          request_id: requestId(),
+          operation,
+          run_id: status.run.id,
+          expected_revision: null,
+          params: params || {},
+        }),
+      });
+      return response.json();
+    }
+    async function ready() {
+      await waitFor(() => testState() && testState().ready);
+      await waitFor(() => testState().status && testState().status.testing_feedback);
+      await waitFor(() => testState().feedback);
+      await sleep(120);
+    }
+    function finish(error) {
+      const payload = { pass: error === undefined && results.every((item) => item.ok), results };
+      if (error) {
+        payload.error = String(error && error.stack ? error.stack : error);
+        try {
+          payload.debug = {
+            status: testState().status,
+            feedback: testState().feedback,
+            lastFeedbackSave: testState().lastFeedbackSave,
+            notice: byId("feedback-notice").textContent,
+          };
+        } catch (inner) { payload.debug = String(inner); }
+      }
+      document.getElementById("results").textContent = JSON.stringify(payload);
+    }
+
+    async function run() {
+      await ready();
+      const context = testState().status.testing_feedback.context;
+      const text = "browser version one before the external edit\n";
+      setValue("feedback-editor", text);
+      byId("feedback-save").click();
+      await waitFor(() => testState().lastFeedbackSave);
+      check("the delivered browser saves version one",
+        testState().lastFeedbackSave.version === 1
+        && testState().lastFeedbackSave.delivery === "saved");
+      const savedHash = testState().feedback.document.sha256;
+      check("the browser knows the observed saved hash",
+        /^[0-9a-f]{64}$/.test(savedHash)
+        && testState().feedback.answer
+        && testState().feedback.answer.answer_version === 1);
+
+      // A dirty local draft must survive an external edit and a reload.
+      setValue("feedback-editor", "my unsaved local draft");
+      let observed = null;
+      const deadline = Date.now() + 30000;
+      while (Date.now() < deadline) {
+        const response = await callGateway("feedback.get", { context });
+        const result = response.result;
+        if (result && result.document && result.document.sha256 !== savedHash) {
+          observed = result;
+          break;
+        }
+        await sleep(120);
+      }
+      check("an external writer changed the canonical bytes",
+        Boolean(observed) && observed.document.sha256 !== savedHash);
+      check("the external observation reports the latest saved version",
+        observed !== null && observed.answer === null
+        && observed.latest_answer_version === 1);
+
+      byId("feedback-reload").click();
+      await waitFor(() => testState().feedback
+        && testState().feedback.externalChange === true);
+      check("reload keeps the latest saved version independent of the hash",
+        testState().feedback.latestVersion === 1);
+      check("reload retains the dirty draft instead of overwriting it",
+        byId("feedback-editor").value === "my unsaved local draft");
+      check("external divergence offers an explicit choice",
+        !byId("feedback-conflict").hidden
+        && !byId("feedback-keep-draft").disabled
+        && !byId("feedback-replace-canonical").disabled);
+      byId("feedback-keep-draft").click();
+      check("keeping the draft leaves the editor text intact",
+        byId("feedback-editor").value === "my unsaved local draft");
+
+      byId("feedback-save").click();
+      await waitFor(() => testState().lastFeedbackSave
+        && testState().lastFeedbackSave.version === 2);
+      const recovery = testState().lastFeedbackSave;
+      check("save after recovery uses the refreshed external hash",
+        recovery.expectedHash === observed.document.sha256);
+      check("save after recovery uses the context-local prior version",
+        recovery.priorVersion === 1 && recovery.delivery === "saved");
+      check("recovery never requests a workflow action",
+        (testState().requestCounts["workflow.action"] || 0) === 0);
+
+      // A fresh page load is a reconnect to the same durable history.
+      frame.src = "/?round7-reconnect=1";
+      await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+      await ready();
+      await waitFor(() => testState().feedback && testState().feedback.loaded !== false);
+      await waitFor(() => byId("feedback-editor").value.length > 0);
+      check("a reconnected browser reads the canonical recovered text",
+        byId("feedback-editor").value === "my unsaved local draft");
+      check("a reconnected browser restores version two",
+        testState().feedback.answer
+        && testState().feedback.answer.answer_version === 2
+        && testState().feedback.latestVersion === 2);
+      check("the restored version is saved, not submitted or accepted",
+        byId("feedback-delivery").textContent.includes("delivery saved")
+        && !byId("feedback-delivery").textContent.includes("delivery submitted"));
+      check("reconnect never creates another version",
+        (testState().requestCounts["feedback.save"] || 0) === 0);
+    }
+
+    run().then(() => finish()).catch((error) => finish(error));
+  </script>
+</body>
+</html>

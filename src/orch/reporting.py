@@ -999,10 +999,12 @@ def feedback_observation(state: RunState, events: list[dict],
                          run_dir: Path | None) -> dict | None:
     """Read-only status projection of the current gate; never writes evidence.
 
-    The canonical document is the run's own feedback record. A saved answer is
-    projected only when it still describes exactly the document currently on
-    disk; a changed or removed document is shown honestly without a borrowed
-    answer.
+    The canonical document is the run's own feedback record. The latest durable
+    version for this exact context is reported independently of whether its
+    saved answer still matches the bytes currently on disk. A saved answer is
+    projected only when it describes exactly the observed document; a changed or
+    removed document is shown honestly without a borrowed answer. Reading never
+    creates a version or writes the record.
     """
     import hashlib
 
@@ -1020,18 +1022,21 @@ def feedback_observation(state: RunState, events: list[dict],
         if raw is not None:
             digest = hashlib.sha256(raw).hexdigest()
             document_ref = {"path": str(document.resolve()), "sha256": digest}
+    record = load_feedback_record(run_dir)
+    entry = (record.get("contexts") or {}).get(feedback_context_key(gate)) or {}
+    versions = entry.get("versions") or []
+    latest_version = None
+    if versions and isinstance(versions[-1], dict):
+        latest_version = versions[-1].get("answer_version")
     answer = None
-    if document_ref is not None:
-        record = load_feedback_record(run_dir)
-        entry = (record.get("contexts") or {}).get(feedback_context_key(gate)) or {}
-        versions = entry.get("versions") or []
-        if versions:
-            latest = dict(versions[-1])
-            saved_document = latest.get("document") or {}
-            if saved_document.get("sha256") == digest:
-                latest["document"] = dict(document_ref)
-                answer = latest
-    return {"context": gate, "document": document_ref, "answer": answer}
+    if document_ref is not None and versions:
+        latest = dict(versions[-1])
+        saved_document = latest.get("document") or {}
+        if saved_document.get("sha256") == digest:
+            latest["document"] = dict(document_ref)
+            answer = latest
+    return {"context": gate, "document": document_ref, "answer": answer,
+            "latest_answer_version": latest_version}
 
 
 def gateway_status(state: RunState, *, events: list[dict], feature=None, closure=None,

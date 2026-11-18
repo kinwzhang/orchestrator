@@ -1282,6 +1282,54 @@ def _feedback_entry(data: dict, gate: dict) -> dict:
     return entry
 
 
+def _feedback_version_dir(run_dir: Path) -> Path:
+    """Durable immutable copies of each explicitly saved version."""
+    return Path(run_dir) / "testing-feedback-versions"
+
+
+def _feedback_version_snapshot(run_dir: Path, gate: dict, version: int,
+                               text: str, digest: str) -> dict:
+    """Write the exact saved redacted bytes as an immutable version document."""
+    from orch.reporting import feedback_context_key
+
+    path = _feedback_version_dir(run_dir) / (
+        f"{feedback_context_key(gate)}-v{version}.md")
+    atomic_write(path, text)
+    return {"path": str(path.resolve()), "sha256": digest}
+
+
+def _feedback_version_reference(store: StateStore, run_id: str, gate: dict,
+                                answer: dict) -> dict:
+    """Return the immutable version document for one saved version.
+
+    Older records predate the version snapshot; their saved redacted text is
+    still the immutable payload, so the reference is created once from that
+    stored answer rather than from the mutable canonical file.
+    """
+    import hashlib as _hashlib
+
+    from orch.reporting import feedback_context_key
+
+    version = int(answer["answer_version"])
+    with store.lock(f"feedback-{run_id}"):
+        data = _feedback_data(store, run_id)
+        entry = _feedback_entry(data, gate)
+        documents = entry.setdefault("version_documents", {})
+        stored = documents.get(str(version))
+        if isinstance(stored, dict) and Path(stored.get("path", "")).is_file():
+            return stored
+        text = str(answer.get("raw_response", ""))
+        digest = _hashlib.sha256(text.encode("utf-8")).hexdigest()
+        stored = _feedback_version_snapshot(store.run_dir(run_id), gate, version,
+                                            text, digest)
+        documents[str(version)] = stored
+        data["revision"] = int(data.get("revision", 0)) + 1
+        _write_feedback_data(store, run_id, data)
+        store.event(run_id, "feedback_version_document", version=version,
+                    context=feedback_context_key(gate), document=stored["path"])
+        return stored
+
+
 def _persist_feedback_version(store: StateStore, state, gate: dict, text: str, *,
                               expected_document_sha256: str,
                               prior_answer_version: int | None,
@@ -1289,8 +1337,10 @@ def _persist_feedback_version(store: StateStore, state, gate: dict, text: str, *
     """Write one versioned feedback document and return its saved answer.
 
     The canonical document is replaced atomically with the complete editor
-    text. Earlier versions stay in the durable version store; a changed observed
-    hash or a non-latest prior version is refused before any file write.
+    text. Earlier versions and immutable version documents stay in the durable
+    store; a changed observed hash or a non-latest prior version is refused
+    before any file write. When the observed bytes came from an external writer,
+    that base content and hash are preserved as provenance before replacement.
     """
     import hashlib as _hashlib
 
@@ -1304,8 +1354,10 @@ def _persist_feedback_version(store: StateStore, state, gate: dict, text: str, *
         entry = _feedback_entry(data, gate)
         versions = entry["versions"]
         latest = versions[-1]["answer_version"] if versions else None
-        current_hash = (_hashlib.sha256(document.read_bytes()).hexdigest()
-                        if document.is_file() else None)
+        latest_document = (versions[-1].get("document") or {}) if versions else {}
+        raw_external = document.read_bytes() if document.is_file() else None
+        current_hash = (_hashlib.sha256(raw_external).hexdigest()
+                        if raw_external is not None else None)
         if current_hash is None:
             if expected_document_sha256 != "0" * 64:
                 raise GatewayFault("conflict", "stale_document",
@@ -1323,11 +1375,35 @@ def _persist_feedback_version(store: StateStore, state, gate: dict, text: str, *
             raise GatewayFault("conflict", "stale_revision",
                                "feedback version is not the latest saved version",
                                retryable=True)
+        version = (latest or 0) + 1
         scrubbed, reasons = redact_secrets(text, secrets)
+        digest = _hashlib.sha256(scrubbed.encode("utf-8")).hexdigest()
+        external = current_hash != latest_document.get("sha256")
+        provenance = entry.setdefault("provenance", {})
+        provenance[str(version)] = {
+            "base_version": latest,
+            "base_sha256": latest_document.get("sha256"),
+            "observed_sha256": current_hash,
+            "observed_missing": current_hash is None,
+            "external": bool(external),
+        }
+        if external:
+            base_text, base_reasons = redact_secrets(
+                raw_external.decode("utf-8") if raw_external is not None else "",
+                secrets)
+            entry.setdefault("external_bases", {})[str(version)] = {
+                "sha256": current_hash,
+                "missing": current_hash is None,
+                "text": base_text,
+                "redacted": bool(base_reasons),
+            }
+            # Preserve the external base durably before it is replaced.
+            data["revision"] = int(data.get("revision", 0)) + 1
+            _write_feedback_data(store, state.run_id, data)
         new_state = store.load(state.run_id)
         new_state = store.save(new_state)
+        snapshot = _feedback_version_snapshot(run_dir, gate, version, scrubbed, digest)
         atomic_write(document, scrubbed)
-        version = (latest or 0) + 1
         answer = {
             "question_id": "testing_feedback",
             "answer_version": version,
@@ -1339,12 +1415,13 @@ def _persist_feedback_version(store: StateStore, state, gate: dict, text: str, *
                          "state": "saved", "conversation_id": None},
         }
         versions.append(answer)
+        entry.setdefault("version_documents", {})[str(version)] = snapshot
         entry["context"] = dict(gate)
         data["revision"] = int(data.get("revision", 0)) + 1
         _write_feedback_data(store, state.run_id, data)
         store.event(state.run_id, "feedback_saved", context=feedback_context_key(gate),
                     version=version, document=str(document),
-                    redacted=bool(reasons))
+                    version_document=snapshot["path"], redacted=bool(reasons))
     return answer
 
 
@@ -1354,6 +1431,8 @@ def _gateway_feedback_get(store: StateStore, state, params) -> dict:
     gate = _feedback_gate(store, state, params.context)
     data = _feedback_data(store, state.run_id)
     entry = _feedback_entry(data, gate)
+    versions = entry.get("versions") or []
+    latest_version = (versions[-1].get("answer_version") if versions else None)
     document = feedback_document_path(store.run_dir(state.run_id))
     text = ""
     document_ref = None
@@ -1366,13 +1445,13 @@ def _gateway_feedback_get(store: StateStore, state, params) -> dict:
         digest = _hashlib.sha256(raw).hexdigest()
         document_ref = {"path": str(document.resolve()), "sha256": digest}
     answer = None
-    if document_ref is not None and entry["versions"]:
-        latest = dict(entry["versions"][-1])
+    if document_ref is not None and versions:
+        latest = dict(versions[-1])
         if (latest.get("document") or {}).get("sha256") == digest:
             latest["document"] = dict(document_ref)
             answer = latest
     return {"context": gate, "document": document_ref, "text": text,
-            "answer": answer}
+            "answer": answer, "latest_answer_version": latest_version}
 
 
 def _gateway_feedback_save(store: StateStore, state, params, resolution=None) -> dict:
@@ -1436,27 +1515,28 @@ def _set_feedback_delivery(store: StateStore, run_id: str, gate: dict, version: 
         return {"answer": dict(answer), "receipt": dict(entry["deliveries"][str(version)])}
 
 
-def _feedback_reread_notice(store: StateStore, run_id: str, answer: dict) -> Path:
-    import hashlib as _hashlib
-
+def _feedback_reread_notice(store: StateStore, run_id: str, answer: dict,
+                            reference: dict) -> Path:
+    """Point the planner at the immutable saved version, never mutable bytes."""
     from orch.reporting import feedback_document_path
 
     document = feedback_document_path(store.run_dir(run_id))
-    digest = (_hashlib.sha256(document.read_bytes()).hexdigest()
-              if document.is_file() else "0" * 64)
     notice = store.run_dir(run_id) / "testing-feedback-notification.md"
     atomic_write(notice, (
         "# Testing feedback submitted\n\n"
         f"Version: {answer['answer_version']}\n\n"
-        f"Document: {document}\n\n"
-        f"SHA-256: {digest}\n\n"
-        "Reread the canonical testing-feedback document. Submission is not "
-        "delivery acceptance, execution approval or a lifecycle transition.\n"))
+        f"Version document: {reference['path']}\n\n"
+        f"SHA-256: {reference['sha256']}\n\n"
+        f"Canonical document for context: {document}\n\n"
+        "Reread the immutable version document named above. It is the exact "
+        "saved version submitted, even if the canonical document changed "
+        "afterwards. Submission is not delivery acceptance, execution approval "
+        "or a lifecycle transition.\n"))
     return notice
 
 
 def _gateway_feedback_submit(store: StateStore, state, params, resolution=None) -> dict:
-    from orch.reporting import feedback_context_key
+    from orch.reporting import feedback_context_key, feedback_document_path
 
     gate = _feedback_gate(store, state, params.context)
     data = _feedback_data(store, state.run_id)
@@ -1485,13 +1565,19 @@ def _gateway_feedback_submit(store: StateStore, state, params, resolution=None) 
     if record.get("state") in {"exited", "failed", "interrupted"}:
         raise GatewayFault("infrastructure", "capability_unavailable",
                            "the testing-feedback conversation is no longer available")
+    reference = _feedback_version_reference(store, state.run_id, gate, match)
+    canonical = feedback_document_path(store.run_dir(state.run_id))
     _set_feedback_delivery(store, state.run_id, gate, params.answer_version,
                            state_name="pending",
                            conversation_id=params.conversation_id)
-    notice = f"{store.run_dir(state.run_id) / 'testing-feedback-notification.md'}"
-    message = (f"Testing feedback version {params.answer_version} is saved at the canonical "
-               f"document. Reread it before replying. A reread notice will be written to "
-               f"{notice}. Submission is not acceptance or approval.")
+    message = (f"Testing feedback version {params.answer_version} was explicitly saved. "
+               f"The immutable submitted version document is {reference['path']} with "
+               f"SHA-256 {reference['sha256']}. The canonical document "
+               f"({canonical}) is context only; if it differs, the version document "
+               "is the exact submitted bytes. Reread the version document, not a later "
+               "external edit, before replying. A reread notice will be written to "
+               f"{store.run_dir(state.run_id) / 'testing-feedback-notification.md'}. "
+               "Submission is not acceptance or approval.")
     try:
         sent = _broker_client(store, resolution).send(
             params.conversation_id,
@@ -1520,9 +1606,19 @@ def _gateway_feedback_submit(store: StateStore, state, params, resolution=None) 
     updated = _set_feedback_delivery(
         store, state.run_id, gate, params.answer_version, state_name="submitted",
         conversation_id=params.conversation_id, conversation=conversation)
-    _feedback_reread_notice(store, state.run_id, updated["answer"])
+    receipt_entry = dict(updated["receipt"])
+    receipt_entry["version_document"] = reference
+    with store.lock(f"feedback-{state.run_id}"):
+        stored = _feedback_data(store, state.run_id)
+        stored_entry = _feedback_entry(stored, gate)
+        stored_entry["deliveries"][str(params.answer_version)] = receipt_entry
+        stored["revision"] = int(stored.get("revision", 0)) + 1
+        _write_feedback_data(store, state.run_id, stored)
+    _feedback_reread_notice(store, state.run_id, updated["answer"], reference)
     store.event(state.run_id, "feedback_submitted", version=params.answer_version,
-                conversation=params.conversation_id)
+                conversation=params.conversation_id,
+                version_document=reference["path"],
+                version_sha256=reference["sha256"])
     return {"context": gate, "answer": updated["answer"], "conversation": conversation}
 
 
