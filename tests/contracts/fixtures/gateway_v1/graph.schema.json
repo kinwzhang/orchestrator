@@ -141,6 +141,19 @@
             }
           ],
           "default": null
+        },
+        "latest_answer_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latest Answer Version"
         }
       },
       "required": [

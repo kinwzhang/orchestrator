@@ -424,3 +424,66 @@ changes, watchdog, full worktree enforcement, presentation-only issue-table
 restructuring and opaque review identifiers. No implementation, worker dispatch,
 execution approval, run-state, journal or counter change is authorized by this
 requirement text. Human acceptance remains pending and is not implied here.
+
+## R7 cycle-six recovery amendment — 20261117
+
+Complete reopen-7.md and the raw session-7 correction in the canonical Q&A record
+control this bounded continuation. This amendment preserves all earlier
+requirements and adds no acceptance or execution authority.
+
+### Feedback recovery after external edits
+
+Reading the canonical feedback record must report the observed document bytes,
+the observed document hash and the latest durable feedback version for the exact
+run, candidate and lifecycle cycle independently of each other. When the external
+file changed after the last save, the read reports the new bytes and hash, keeps
+the latest durable version visible, and withholds any saved answer whose document
+hash no longer matches. Reading never creates a version and never rewrites the
+external file.
+
+The interface keeps four values separate: the observed document hash, the latest
+context-local version, the matching saved answer and the draft with its base. A
+reload refreshes the hash and the latest version even when no matching answer is
+returned, invalidates stale submission eligibility and discards outstanding older
+asynchronous results, but retains an unsaved draft and its base. When the external
+bytes and the draft diverge, the operator must be offered an explicit choice to
+keep or reapply the draft or to replace it with the canonical bytes. No automatic
+overwrite or merge occurs, and replacement preserves recoverable draft history.
+Auto-refresh never makes that choice silently.
+
+Saving still requires the observed document hash and the prior context-local
+version. A save after an external edit records a new monotonic version for the
+explicitly chosen text, preserves the external base content and provenance before
+replacing it, and never fabricates verbatim user authorship or bypasses secret
+redaction. Missing or changed files and concurrent saves remain conflicts with the
+draft intact. Sending first saves the chosen current editor text when needed and
+then submits exactly that new saved version and hash in the same run, candidate,
+cycle, visit and feedback-purpose conversation; an older matching answer is never
+sent after external divergence. A new save or submit payload gets a new request
+identity while retries of the same request keep theirs. Unknown or pending
+deliveries are not blindly resent, prior delivery receipts remain stable, and a
+replayed send reports historical delivery honestly rather than claiming the
+current file was delivered.
+
+Missing version metadata on older observations means unknown, not version zero,
+and is not permission to erase history. Feedback actions still never imply
+acceptance, approval, stage advance, reopen or repair dispatch.
+
+### Timeline connector repair
+
+Unnecessary detours for clear aligned nodes must be replaced by a direct downward
+connector with no bends where the ports are aligned and clear. Local fork and join
+paths stay short and inside their local gap where clear; obstacle detours are used
+only when required. Keep one visible arrowhead per relationship, distinct arrival
+ports, unambiguous crossings versus real junctions and no node-body intersections.
+Preserve the leftmost graph-space main spine, right-side branches, all causal
+edges, selection and viewport stability, and provide inspectable tracing for
+unavoidable long routes.
+
+### Evidence and acceptance
+
+Real production gateway and browser regression coverage is required for external
+edit, reload, save and send recovery. Initial Save/Reload success does not pass the
+subsequently failed external-edit recovery case, and Send remains unconfirmed
+until the operator records it. Renewed operator approval and start, independent
+review and later human acceptance remain separate mandatory gates.
