@@ -212,3 +212,35 @@ Durable version storage and redaction, production gateway recovery handlers,
 browser draft/base and explicit replace behaviour, send identity and delivery
 reconciliation, connector routing repairs and all retest evidence remain other
 workstreams. Send is still unconfirmed and human acceptance is still pending.
+
+## R8 run-authority contract foundations (20261118)
+
+The operator's cycle-seven retest recorded a failed first Send and a failed later
+Save after a successful initial Save, both reporting a stale run revision, and the
+timeline routing detour remained unaccepted. This section records only verified
+shared-contract, fixture and schema foundations delivered by the contracts
+workstream. It does not claim the production gateway handlers, durable revision
+writes, browser authority adoption, ordering of asynchronous observations, conflict
+recovery, connector-routing repair or any retest outcome.
+
+- The existing version-one response revision is now explicitly documented as the
+  current observed run authority for successful run-scoped operations. Settings keep
+  their configuration revision and development creation keeps its registry revision;
+  no parallel authority token or result-shape change was introduced.
+- A successful conversation start reports its post-effect run revision instead of
+  echoing the pre-start token. The next dependent save or send must use the returned
+  authority; an older token is refused as stale.
+- Status and feedback reads report the authority of the same coherent observation
+  that produced their result while still sending no expected revision.
+- Older successful observations with no revision stay readable as unknown authority
+  and cannot authorize a mutation. Persisted replays keep their original revision
+  and replay identity and do not act as fresh authority reads.
+- Shared golden examples cover post-start authority, a coherent feedback read, a
+  status observation, a legacy null-revision success and a replayed save. A
+  role-named shared fixture exposes them, the fake command adopts reported authority
+  without rolling back to an older token, and the published schemas are regenerated
+  from the same contracts.
+
+Production revision reporting and ordering, browser authority adoption and recovery,
+durable version storage, broker delivery, connector routing and human retest remain
+other workstreams or the operator. Overall acceptance is still pending.

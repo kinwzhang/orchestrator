@@ -957,3 +957,25 @@ human-test feedback is preserved verbatim in the designated testing-feedback
 product record, including the external screenshot reference. Q034, Q035 and Q036
 remain the latest effective answers; this section records provenance only and
 grants no approval, repair dispatch or acceptance.
+
+## R8 cycle-seven revision steering — 20261118, no new answered question
+
+Session: planner session 8. This is unsolicited operator feedback and clarification
+recorded during the round-eight continuation; no question identity or answer
+identity is invented here. The raw report is preserved verbatim in the designated
+testing-feedback product record and matches reopen-8.
+
+### Raw operator response (verbatim)
+
+> 1. The timeline chart detour hasn't been fix, nor the lines looks correct
+> 2. Saved feedback via UI, after save success message, tried "Send to planner" , get error: "stale_revision: Stale revision 'run:orch-round-3-ca9148ee:12547'; current is run:orch-round-3-ca9148ee:12548. Reload feedback to refresh the hash and version; the saved version and draft are retained and nothing was approved or advanced."
+> 3. After the send to planner error, cannot save feedback updated in UI with the similar  error: "stale_revision: Stale revision 'run:orch-round-3-ca9148ee:12547'; current is run:orch-round-3-ca9148ee:12548. Reload feedback to refresh the observed hash and latest saved version; the unsaved draft is retained and nothing was approved or advanced."
+
+### Planner interpretation
+
+The initial Save success is superseded for the first-Send and later-Save paths.
+Run authority changed between the successful Save and the first Send, and Reload did
+not restore it. This is distinct from the cycle-six external-file answer-version
+defect. Timeline routing remains independently unaccepted. Q034, Q035 and Q036
+remain the latest effective answers; this section records provenance only and grants
+no approval, repair dispatch or acceptance.
