@@ -41,18 +41,23 @@ from older records, the gap is labelled as unavailable, the node is not linked b
 array position and no branch is invented. Future placeholders are kept separate
 from the evidenced graph and never gain a fabricated successor or edge.
 
-Connector routing is obstacle-aware. Each relationship is assigned its own stable
-horizontal approach track below its source and above its target, plus its own
-vertical channel in the gutter beside the target column, ordered by source and
-destination identity. Long edges travel around intervening node bodies instead of
-through them; unrelated horizontal runs never share one collinear line; a crossing
-over an unrelated line is drawn with a visible bridge gap rather than a junction.
-A real fork leaves distinct source ports and a real join arrives on distinct target
-ports with enough spacing for each arrowhead, so a multi-parent node never shares
-one arrow among several relationships. When the graph is denser the gutters, row
-gaps and scrollable canvas grow instead of dropping an edge, sharing a false trunk
-or moving a dead-end branch onto the main spine. Selection, refresh, resize and
-scrolling do not change the routing policy.
+Connector routing prefers the shortest clear orthogonal path. Clear vertically aligned
+neighbouring ports receive one straight downward segment with no bend and no detour.
+A local offset between neighbouring ranks uses one short two-bend path inside its own
+gap, so a fork to two parallel reviewers and their join into the next node stay local
+and traceable instead of running out to a distant gutter. Stable identity decides
+which of several equally short, equally bent paths is drawn. A gutter channel is used
+only when an intervening node body genuinely obstructs the straight or local route;
+unrelated horizontal runs never share one collinear line, a crossing over an unrelated
+line is drawn with a visible bridge gap rather than a junction, and a relationship
+never passes through a node body. Each relationship keeps its own visible arrowhead,
+a real fork leaves distinct source ports and a real join arrives on distinct target
+ports. When the graph is denser the gutters, row gaps and scrollable canvas grow
+instead of dropping an edge, sharing a false trunk or moving a dead-end branch onto
+the main spine. Hovering or focusing a connector emphasises it together with its
+source and target cards so an unavoidable long route can be traced without moving the
+timeline. Selection, refresh, resize and scrolling do not change the routing policy or
+the viewport.
 
 The longest evidenced causal path that leads to the current node is drawn as a stable
 left-aligned main spine. When the recorded current node is absent, the primary endpoint
@@ -151,22 +156,42 @@ the interface says so honestly and offers no feedback controls rather than
 synthesizing a gate.
 
 The editor loads the complete canonical feedback document for that exact run,
-candidate hash, cycle and visited gate. Multiline wording and explicit corrections
-are saved as versioned evidence without erasing earlier saved versions. Saving uses
-the hash of the document that was actually observed (or the empty-document marker on
-first creation) and the latest saved version for this gate; a concurrent change or a
-moved gate is reported as a typed conflict with reload guidance, and the unsaved
-draft is retained. Saving needs no model capability and never starts a conversation.
+candidate hash, cycle and visited gate. It keeps four facts separate: the observed
+external document hash, the latest durable saved version for this gate, the saved
+answer whose hash may or may not still match those bytes, and the local draft with the
+base it was edited against. Reload always refreshes the observed hash and the latest
+saved version even when no saved answer matches the externally edited bytes, so a
+changed file no longer produces a repeated stale-version loop. A read never creates a
+saved version. Multiline wording and explicit corrections are saved as new monotonic
+versions without erasing earlier versions, and the external base that was replaced is
+preserved as provenance. Saving uses the hash of the document actually observed (or
+the empty-document marker on first creation) and the latest version for this gate; a
+concurrent change or a moved gate is reported as a typed conflict with reload guidance,
+and the unsaved draft is retained.
 
-Send first saves any changed text and then submits that exact durable saved version
-to a planner-capable testing-feedback conversation bound to the same gate context.
-The interface labels saved, submitted and consumed separately and never presents any
-of them as accepted. A missing, busy or failed conversation leaves the saved version
-and the editor text intact and reports that the submission did not happen; it does
-not promise a concurrent turn. Feedback actions never approve execution, accept
-delivery, advance a stage, reopen work or dispatch repairs. Selecting away and back,
-refresh, reconnect and a restarted browser or server reload the durable document and
-version; an auto-refresh never overwrites an unsaved draft, and a late reply for a
+When the canonical bytes change outside the editor, the interface never overwrites the
+draft or silently merges. It shows the refreshed hash and latest version and offers an
+explicit choice: keep the draft and reapply it after review, or replace the editor with
+the canonical text while keeping the replaced draft recoverable and restorable. An
+automatic refresh never makes that choice. Delaying the choice leaves Save and the draft
+untouched. If an older observation omits version metadata for an existing document, the
+interface reports the version as unknown and blocks Save and Send rather than sending a
+null prior version that would repeat the same conflict; no version is written and the
+notice explains the capability gap. A missing or removed file is likewise reported
+honestly while earlier saved versions remain addressable.
+
+Send first saves any changed text and then submits that exact durable saved version to
+a planner-capable testing-feedback conversation bound to the same gate context. After an
+external edit it can never send the older matching bytes; a new save receives a new
+request identity while a retry of the same request keeps its identity, and a late reply
+for an older read, save or submit is discarded so it cannot populate a newer
+observation. The interface labels saved, submitted, consumed and accepted separately and
+never presents any of them as accepted. A missing, busy or failed conversation leaves
+the saved version and the editor text intact and reports that the submission did not
+happen; it does not promise a concurrent turn. Feedback actions never approve execution,
+accept delivery, advance a stage, reopen work or dispatch repairs. Selecting away and
+back, refresh, reconnect and a restarted browser or server reload the durable document
+and version; an auto-refresh never overwrites an unsaved draft, and a late reply for a
 previous development or gate cannot replace the current editor.
 
 Save persists the edited text through the shared answer path and requests a visible
@@ -268,10 +293,11 @@ and cancellation behaviour, loopback token and origin rejection, gateway proxyin
 error mapping, safe Markdown rendering of untrusted documents, and real Chrome DOM
 scenarios for the shell, measured directed graph geometry with a left-aligned main
 spine, right-hand dead and failed branches, unequal branch depths, a multi-edge join,
-retry and legacy-gap presentation without fabricated edges, obstacle-aware routing
-with distinct ports, separate tracks, bridged crossings and a long side edge around
-the spine at narrow and wide sizes, stable routing through refresh, resize, selection
-and scroll, viewport and selection preservation across refresh and asynchronous
+retry and legacy-gap presentation without fabricated edges, shortest-clear routing
+with direct downward aligned connectors, short in-gap fork and join paths, gutter
+travel only around genuine obstacles, distinct ports, separate tracks, bridged
+crossings and a long side edge around the spine at narrow and wide sizes, connector
+tracing emphasis, stable routing through refresh, resize, selection and scroll, viewport and selection preservation across refresh and asynchronous
 detail loads, delayed replies after a development switch, historical recorded-output
 reading with its own attempt document, missing/stale/unrecorded output errors, the
 header plan action with canonical paths and approved-versus-draft hashing,
@@ -281,7 +307,11 @@ its versioned feedback editor, save-before-submit, saved/submitted labels that a
 never accepted, read-only historical NOTIFY visits, unavailable-gate honesty,
 first-creation empty-document handling, capability and busy failures that retain the
 saved version and draft, stale-document and stale-gate conflicts with draft
-preservation, draft survival across selection and refresh, the left-graph/right-detail
+preservation, external-edit recovery that refreshes hash and version without a
+matching answer, save-after-recovery with the refreshed hash and prior version,
+send-after-recovery of only the new version, explicit keep-or-replace conflict choice
+with recoverable replaced-draft history, legacy metadata blocking a null-version retry,
+draft survival across selection and refresh, the left-graph/right-detail
 workspace, collapsed and quarter-height status panel with a complete desktop roster,
 compact long labels and one-line output previews, taller bounded overflow on short
 screens, independent scrolling, the structured watch table with zero/low/multi-line
@@ -295,8 +325,8 @@ is made.
 
 No Windows UI verification is claimed from Fedora. Native desktop picker usability,
 native dialog appearance, the browser on the operator desktop, the real workflow's
-current-gate projection, durable feedback versioning and delivery receipts, and the
-real gateway's resolution of actual historical plan and output references remain
+current-gate projection, durable feedback versioning and delivery receipts, real
+external-edit provenance and recovery, and the real gateway's resolution of actual historical plan and output references remain
 operator or integration evidence rather than automated proof. Browser tests use
 shared golden responses served through the real loopback server; they prove DOM
 geometry and interaction in headless Chrome, not the production gateway or human
