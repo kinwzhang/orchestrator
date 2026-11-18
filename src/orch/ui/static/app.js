@@ -27,6 +27,13 @@ const state = {
   run: null,
   status: null,
   revision: null,
+  // R8-I1 run authority is distinct from document hashes, saved answer
+  // versions and request identities. Only a validated same-run revision
+  // counter may replace it, and a late older observation never regresses it.
+  authorityRunId: null,
+  authoritySequence: null,
+  statusSequence: null,
+  lastAuthority: null,
   conversationId: null,
   questionId: null,
   lastAnswer: null,
@@ -58,6 +65,7 @@ const state = {
   feedbackBusy: false,
   feedbackSubmitting: false,
   feedbackConversation: null,
+  feedbackConversationPending: null,
   feedbackEpoch: 0,
 };
 
@@ -76,6 +84,64 @@ class GatewayFailure extends Error {
     this.error = error || { category: "infrastructure", code: "invalid_gateway_response", message: this.message };
     this.status = status;
   }
+}
+
+function runRevisionSequence(revision, runId) {
+  // Existing run revisions are a stable run identity plus a numeric counter.
+  // Only a token for the same run with a numeric suffix is orderable; any
+  // unknown future format stays unknown instead of being compared lexically.
+  if (!runId || typeof revision !== "string") return null;
+  const prefix = `run:${runId}:`;
+  if (!revision.startsWith(prefix)) return null;
+  const suffix = revision.slice(prefix.length);
+  if (!/^\d+$/.test(suffix)) return null;
+  return Number(suffix);
+}
+
+function adoptRunAuthority(revision, runId, source) {
+  const sequence = runRevisionSequence(revision, runId);
+  if (sequence === null) return false;
+  const known = state.authorityRunId === runId ? state.authoritySequence : null;
+  // Equal authority is a coherent re-observation; a strictly older reply is
+  // late and must not roll the selected run backwards.
+  if (known !== null && sequence < known) return false;
+  state.authorityRunId = runId;
+  state.authoritySequence = sequence;
+  state.revision = revision;
+  state.lastAuthority = {
+    runId, revision, sequence, source: source || "observation",
+  };
+  return true;
+}
+
+function runAuthorityReady(runId) {
+  if (!runId) return false;
+  return state.authorityRunId === runId
+    && runRevisionSequence(state.revision, runId) !== null;
+}
+
+async function ensureRunAuthority() {
+  if (!state.run) return null;
+  const runId = state.run.id;
+  if (runAuthorityReady(runId)) return state.revision;
+  // A missing or unorderable observation cannot authorize a mutation. Read
+  // current status explicitly instead of guessing the next token.
+  await refreshStatus();
+  if (!state.run || state.run.id !== runId) return null;
+  return runAuthorityReady(runId) ? state.revision : null;
+}
+
+function stableRequestId(scope, signature) {
+  const pending = state.pendingRequestIds[scope];
+  if (pending && pending.signature === signature) return pending.requestId;
+  const requestId = uuid();
+  state.pendingRequestIds[scope] = { signature, requestId };
+  return requestId;
+}
+
+function clearRequestId(scope, requestId) {
+  const pending = state.pendingRequestIds[scope];
+  if (pending && pending.requestId === requestId) delete state.pendingRequestIds[scope];
 }
 
 async function gateway(operation, params = {}, options = {}) {
@@ -102,6 +168,12 @@ async function gateway(operation, params = {}, options = {}) {
     throw new GatewayFailure({ category: "infrastructure", code: "invalid_gateway_response", message: "The local gateway returned no usable response." }, response.status);
   }
   if (payload && payload.error) throw new GatewayFailure(payload.error, response.status);
+  // Central authority adoption: every successful response may report the
+  // current run authority. It is ignored for a different selected run, an
+  // unknown token format, or an older counter than the one already applied.
+  if (payload && options.runId && state.run && options.runId === state.run.id) {
+    adoptRunAuthority(payload.revision, options.runId, operation);
+  }
   return payload;
 }
 
@@ -217,6 +289,10 @@ function openTab(run) {
 async function openDevelopment(run) {
   state.run = run;
   state.revision = run.revision;
+  state.authorityRunId = run.id;
+  state.authoritySequence = runRevisionSequence(run.revision, run.id);
+  state.statusSequence = null;
+  state.lastAuthority = null;
   state.selectedNodeId = null;
   state.pinnedNode = null;
   state.plan = null;
@@ -224,6 +300,10 @@ async function openDevelopment(run) {
   state.outputRequestToken += 1;
   state.feedback = null;
   state.feedbackConversation = null;
+  state.feedbackConversationPending = null;
+  for (const scope of ["feedback.save", "feedback.submit", "feedback.conversation.start"]) {
+    delete state.pendingRequestIds[scope];
+  }
   state.feedbackRequestToken += 1;
   state.feedbackEpoch += 1;
   state.feedbackBusy = false;
@@ -259,9 +339,16 @@ async function refreshStatus() {
   // overwrite the newly selected development.
   if (!state.run || state.run.id !== requestedRunId) return;
   const status = response.result;
+  const observed = response.revision || status.run.revision;
+  const sequence = runRevisionSequence(observed, requestedRunId);
+  // Status payloads are ordered too: an older read cannot replace a newer
+  // coherent observation even when it arrives later.
+  if (sequence !== null && state.authorityRunId === requestedRunId
+      && state.statusSequence !== null && sequence < state.statusSequence) return;
+  adoptRunAuthority(observed, requestedRunId, "status.get");
+  if (sequence !== null) state.statusSequence = sequence;
   const previousPlanDocument = state.status ? state.status.plan_document : null;
   state.status = status;
-  state.revision = response.revision || status.run.revision;
   renderTimeline(status);
   renderWatch(status);
   updatePlanAvailability(previousPlanDocument, status.plan_document);
@@ -1396,12 +1483,15 @@ function updateFeedbackLabels() {
   const reloadButton = document.getElementById("feedback-reload");
   const disabled = state.feedbackBusy || state.feedbackSubmitting;
   const versionUnknown = feedbackVersionUnknown(snapshot);
-  saveButton.disabled = disabled || versionUnknown;
-  sendButton.disabled = disabled || versionUnknown;
+  const authorityUnknown = snapshot.authorityCurrent === false;
+  saveButton.disabled = disabled || versionUnknown || authorityUnknown;
+  sendButton.disabled = disabled || versionUnknown || authorityUnknown;
   reloadButton.disabled = disabled;
-  saveButton.title = versionUnknown
-    ? "This observation has no version metadata; reopen with a current gateway before saving."
-    : "";
+  saveButton.title = authorityUnknown
+    ? "No current run authority is observed; reload or refresh before saving."
+    : versionUnknown
+      ? "This observation has no version metadata; reopen with a current gateway before saving."
+      : "";
   window.__orchTest.feedback = snapshot.loaded ? {
     key: snapshot.key,
     context: { ...snapshot.context },
@@ -1413,6 +1503,7 @@ function updateFeedbackLabels() {
     externalChange: Boolean(snapshot.externalChange),
     conflict: Boolean(snapshot.conflict),
     versionKnown: !versionUnknown,
+    authorityCurrent: !authorityUnknown,
     draft: {
       text: (state.feedbackDraft[snapshot.key] || {}).text || "",
       dirty: Boolean((state.feedbackDraft[snapshot.key] || {}).dirty),
@@ -1443,6 +1534,7 @@ function renderFeedback(node, status) {
       conflict: false,
       versionKnown: observation.latest_answer_version !== undefined
         || Boolean(observation.answer),
+      authorityCurrent: runAuthorityReady(state.run ? state.run.id : null),
       notice: "",
     };
   } else {
@@ -1495,6 +1587,12 @@ function renderFeedback(node, status) {
   }
 }
 
+function releaseSupersededFeedbackRead(key) {
+  // A read superseded by a newer observation or write must release its
+  // loading flag so later reads are not blocked by a discarded reply.
+  if (state.feedback && state.feedback.key === key) state.feedback.loading = false;
+}
+
 async function loadFeedback(key) {
   const snapshot = state.feedback;
   if (!snapshot || snapshot.key !== key || snapshot.loading) return;
@@ -1508,7 +1606,10 @@ async function loadFeedback(key) {
     const response = await gateway("feedback.get", { context: snapshot.context },
       { runId, revision: null });
     if (token !== state.feedbackRequestToken || epoch !== state.feedbackEpoch
-        || !state.feedback || state.feedback.key !== key) return;
+        || !state.feedback || state.feedback.key !== key) {
+      releaseSupersededFeedbackRead(key);
+      return;
+    }
     if (!state.run || state.run.id !== runId) return;
     const result = response.result;
     const draft = feedbackDraftFor(key);
@@ -1537,6 +1638,11 @@ async function loadFeedback(key) {
     snapshot.loaded = true;
     snapshot.loading = false;
     snapshot.stale = false;
+    // A read reports the authority of its own coherent observation. An older
+    // observation without a revision is readable but cannot by itself
+    // establish refreshed mutation authority.
+    const authorityObserved = adoptRunAuthority(response.revision, runId, "feedback.get");
+    snapshot.authorityCurrent = authorityObserved || runAuthorityReady(runId);
     const editor = feedbackEditor();
     if (draft.dirty) {
       const diverged = draft.text !== snapshot.text;
@@ -1584,10 +1690,30 @@ async function loadFeedback(key) {
     }
     feedbackSetConflict(snapshot.conflict);
     updateFeedbackLabels();
+    if (!authorityObserved) {
+      // Explicitly read current run authority before any dependent mutation;
+      // never guess a token from the legacy observation.
+      await refreshStatus();
+      if (token !== state.feedbackRequestToken || epoch !== state.feedbackEpoch
+          || !state.feedback || state.feedback.key !== key) {
+        releaseSupersededFeedbackRead(key);
+        return;
+      }
+      snapshot.authorityCurrent = runAuthorityReady(runId);
+      if (!snapshot.authorityCurrent) {
+        setFeedbackNotice(
+          "No current run authority has been observed. Save and Send stay disabled until a current status observation is available; no token is guessed.",
+          "warn");
+      }
+      updateFeedbackLabels();
+    }
     window.__orchTest.feedbackLoadedKey = key;
   } catch (error) {
     if (token !== state.feedbackRequestToken || epoch !== state.feedbackEpoch
-        || !state.feedback || state.feedback.key !== key) return;
+        || !state.feedback || state.feedback.key !== key) {
+      releaseSupersededFeedbackRead(key);
+      return;
+    }
     state.feedback.loading = false;
     const code = error && error.error ? String(error.error.code) : "error";
     window.__orchTest.lastFeedbackError = code;
@@ -1614,6 +1740,12 @@ async function saveFeedback() {
       "warn");
     return null;
   }
+  if (snapshot.authorityCurrent === false) {
+    setFeedbackNotice(
+      "Save is unavailable: no current run authority is observed. Reload feedback or current status first; no token is guessed and nothing is written.",
+      "warn");
+    return null;
+  }
   const editor = feedbackEditor();
   const value = editor ? editor.value : "";
   const expected = feedbackObservedHash(snapshot) || "0".repeat(64);
@@ -1621,15 +1753,25 @@ async function saveFeedback() {
   // presence of an answer whose hash happens to match the current bytes.
   const prior = snapshot.latestVersion === undefined ? null : snapshot.latestVersion;
   const epoch = state.feedbackEpoch;
+  const requestId = stableRequestId("feedback.save",
+    `${snapshot.key}\u0000${expected}\u0000${prior}\u0000${value}`);
   state.feedbackBusy = true;
   updateFeedbackLabels();
   try {
+    const authority = await ensureRunAuthority();
+    if (authority === null || epoch !== state.feedbackEpoch) {
+      setFeedbackNotice(
+        "Save did not start: no current run authority is observed. The draft is retained; reload before writing.",
+        "warn");
+      return null;
+    }
     const response = await gateway("feedback.save", {
       context: snapshot.context,
       text: value,
       expected_document_sha256: expected,
       prior_answer_version: prior,
-    }, { runId: state.run.id, revision: state.revision });
+    }, { requestId, runId: state.run.id, revision: authority });
+    clearRequestId("feedback.save", requestId);
     if (epoch !== state.feedbackEpoch) return null;
     if (!state.feedback || state.feedback.key !== snapshot.key) return null;
     const answer = response.result.answer;
@@ -1643,7 +1785,12 @@ async function saveFeedback() {
     state.feedback.stale = false;
     state.feedback.externalChange = false;
     state.feedback.conflict = false;
-    if (response.revision) state.revision = response.revision;
+    state.feedback.authorityCurrent = true;
+    // A completed write is newer than any read already in flight. Invalidate
+    // those observations so a late reply can never replace this save's bytes,
+    // saved version or authority with an older coherent observation.
+    state.feedbackRequestToken += 1;
+    state.feedback.loading = false;
     const draft = feedbackDraftFor(snapshot.key);
     draft.text = value;
     draft.dirty = false;
@@ -1666,6 +1813,9 @@ async function saveFeedback() {
     if (!state.feedback || state.feedback.key !== snapshot.key) return null;
     const code = error && error.error ? String(error.error.code) : "error";
     const message = error && error.message ? error.message : "The feedback could not be saved.";
+    if (code === "stale_document" || code === "stale_revision" || code === "validation") {
+      clearRequestId("feedback.save", requestId);
+    }
     const draft = feedbackDraftFor(snapshot.key);
     draft.dirty = true;
     if (code === "stale_document" || code === "stale_revision") {
@@ -1689,18 +1839,64 @@ async function ensureFeedbackConversation(snapshot) {
   if (state.feedbackConversation
       && state.feedbackConversation.key === snapshot.key
       && state.feedbackConversation.id) {
-    return state.feedbackConversation.id;
+    return state.feedbackConversation;
   }
-  const response = await gateway("conversation.start", {
-    purpose: "testing_feedback",
-    adapter: "codex",
-    resume_id: null,
-    feedback_context: snapshot.context,
-  }, { runId: state.run.id, revision: state.revision });
-  const conversationId = response.result.conversation.id;
-  state.feedbackConversation = { key: snapshot.key, id: conversationId };
-  if (response.revision) state.revision = response.revision;
-  return conversationId;
+  if (state.feedbackConversationPending
+      && state.feedbackConversationPending.key === snapshot.key) {
+    return state.feedbackConversationPending.promise;
+  }
+  if (!state.run) throw new GatewayFailure({
+    category: "infrastructure", code: "not_ready", message: "No development is selected.",
+  });
+  const runId = state.run.id;
+  const epoch = state.feedbackEpoch;
+  const promise = (async () => {
+    const authority = await ensureRunAuthority();
+    if (authority === null) {
+      throw new GatewayFailure({
+        category: "conflict", code: "authority_unavailable",
+        message: "No current run authority is observed, so a conversation was not started.",
+      });
+    }
+    const signature = `${snapshot.key}\u0000${JSON.stringify(snapshot.context)}`;
+    const requestId = stableRequestId("feedback.conversation.start", signature);
+    const response = await gateway("conversation.start", {
+      purpose: "testing_feedback",
+      adapter: "codex",
+      resume_id: null,
+      feedback_context: snapshot.context,
+    }, { requestId, runId, revision: authority });
+    clearRequestId("feedback.conversation.start", requestId);
+    const conversationId = response.result.conversation.id;
+    // Startup is itself a run mutation. Await its post-effect authority before
+    // constructing the dependent Send; never submit with the pre-start token.
+    let nextAuthority = runRevisionSequence(response.revision, runId) !== null
+      ? state.revision : null;
+    if (nextAuthority === null) {
+      await refreshStatus();
+      nextAuthority = runAuthorityReady(runId) ? state.revision : null;
+    }
+    if (nextAuthority === null) {
+      throw new GatewayFailure({
+        category: "conflict", code: "authority_unavailable",
+        message: "The started conversation did not report current run authority; Send was not attempted.",
+      });
+    }
+    const conversation = { key: snapshot.key, id: conversationId, authority: nextAuthority };
+    if (epoch === state.feedbackEpoch && state.run && state.run.id === runId) {
+      state.feedbackConversation = conversation;
+    }
+    return conversation;
+  })();
+  state.feedbackConversationPending = { key: snapshot.key, promise };
+  try {
+    return await promise;
+  } finally {
+    if (state.feedbackConversationPending
+        && state.feedbackConversationPending.promise === promise) {
+      state.feedbackConversationPending = null;
+    }
+  }
 }
 
 async function sendFeedback() {
@@ -1710,6 +1906,12 @@ async function sendFeedback() {
   if (feedbackVersionUnknown(snapshot)) {
     setFeedbackNotice(
       "Send is unavailable: no latest saved version is reported for the existing document, so an exact durable version cannot be bound. Reopen with a current gateway observation; nothing was sent.",
+      "warn");
+    return;
+  }
+  if (snapshot.authorityCurrent === false) {
+    setFeedbackNotice(
+      "Send is unavailable: no current run authority is observed. Reload feedback or current status first; nothing was sent and no token is guessed.",
       "warn");
     return;
   }
@@ -1734,9 +1936,9 @@ async function sendFeedback() {
       setFeedbackNotice("Save the feedback before sending it.", "warn");
       return;
     }
-    let conversationId;
+    let conversation;
     try {
-      conversationId = await ensureFeedbackConversation(state.feedback);
+      conversation = await ensureFeedbackConversation(state.feedback);
     } catch (error) {
       if (epoch !== state.feedbackEpoch) return;
       const code = error && error.error ? String(error.error.code) : "error";
@@ -1747,12 +1949,23 @@ async function sendFeedback() {
       window.__orchTest.lastFeedbackError = code;
       return;
     }
+    const submitAuthority = conversation.authority
+      || (runAuthorityReady(state.run.id) ? state.revision : null);
+    if (!submitAuthority) {
+      setFeedbackNotice(
+        `No current run authority is observed after conversation startup. Version ${answer.answer_version} remains saved and no submission was attempted.`,
+        "warn");
+      return;
+    }
+    const submitRequestId = stableRequestId("feedback.submit",
+      `${snapshot.key}\u0000${answer.answer_version}\u0000${conversation.id}`);
     try {
       const response = await gateway("feedback.submit", {
         context: state.feedback.context,
         answer_version: answer.answer_version,
-        conversation_id: conversationId,
-      }, { runId: state.run.id, revision: state.revision });
+        conversation_id: conversation.id,
+      }, { requestId: submitRequestId, runId: state.run.id, revision: submitAuthority });
+      clearRequestId("feedback.submit", submitRequestId);
       if (epoch !== state.feedbackEpoch) return;
       if (!state.feedback || state.feedback.key !== snapshot.key) return;
       const result = response.result;
@@ -1761,7 +1974,11 @@ async function sendFeedback() {
         state.feedback.latestVersion = result.answer.answer_version;
         if (result.answer.document) state.feedback.document = result.answer.document;
       }
-      if (response.revision) state.revision = response.revision;
+      state.feedback.authorityCurrent = true;
+      // The submission result is newer than any read in flight; discard those
+      // observations so a late reply cannot revert the delivery label.
+      state.feedbackRequestToken += 1;
+      state.feedback.loading = false;
       if (!result.conversation) {
         setFeedbackNotice(
           `Version ${result.answer.answer_version} remains saved; no usable conversation accepted it. It is not submitted, accepted or approved.`,
@@ -1782,6 +1999,10 @@ async function sendFeedback() {
       if (epoch !== state.feedbackEpoch) return;
       const code = error && error.error ? String(error.error.code) : "error";
       const message = error && error.message ? error.message : "The feedback could not be submitted.";
+      if (code === "stale_revision" || code === "stale_document"
+          || code === "input_busy" || code === "validation") {
+        clearRequestId("feedback.submit", submitRequestId);
+      }
       if (code === "input_busy") {
         setFeedbackNotice(
           `input_busy: ${message}. Version ${answer.answer_version} remains saved and unchanged; no concurrent turn is promised.`,
@@ -1819,6 +2040,16 @@ async function reloadFeedback() {
   snapshot.loading = false;
   snapshot.stale = false;
   await loadFeedback(snapshot.key);
+  // Reload must recover run authority as well as document hash and latest
+  // version. If the read itself was legacy, read current status explicitly.
+  if (state.run && state.feedback === snapshot
+      && !runAuthorityReady(state.run.id)) {
+    await refreshStatus();
+    if (state.feedback === snapshot) {
+      snapshot.authorityCurrent = runAuthorityReady(state.run.id);
+      updateFeedbackLabels();
+    }
+  }
 }
 
 function showOutputViewerMessage(message) {
@@ -2310,7 +2541,8 @@ async function sendChat() {
     appendMessage("user", value);
     state.lastAnswer = response.result.answer;
     state.questionId = response.result.answer.question_id;
-    state.revision = response.revision || state.revision;
+    // The shared gateway helper already adopted any newer authority; never
+    // replace it with an older revision echoed by this reply.
     input.value = "";
     text(document.getElementById("delivery-state"),
       `Chat recorded once; delivery state: ${response.result.answer.delivery.state}.`);
@@ -2335,7 +2567,8 @@ async function saveAnswer() {
     }, { runId: state.run.id, revision: state.revision });
     state.lastAnswer = response.result.answer;
     state.questionId = response.result.answer.question_id;
-    state.revision = response.revision || state.revision;
+    // Authority was adopted by the shared gateway helper; an older reply
+    // cannot roll the selected run backwards here.
     document.getElementById("save-notice").hidden = false;
     text(document.getElementById("delivery-state"),
       `Saved version ${response.result.answer.answer_version}; delivery: ${response.result.answer.delivery.state}. This is not approval.`);
