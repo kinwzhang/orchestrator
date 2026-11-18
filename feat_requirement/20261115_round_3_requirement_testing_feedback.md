@@ -544,3 +544,99 @@ Not passed. Initial Save and Reload worked as expected, then external-edit recov
 failed and Send remains unconfirmed. Acceptance remains pending. Recording this
 feedback does not execute `orch done`, approve execution, or claim that any
 reported error is fixed.
+
+## Round 3, Cycle 7 Feedback — 20261118
+
+Recorded candidate at capture: a295bf22402e1aaa51606b799511cd420ae712ad. The raw
+operator report from reopen-8 is preserved verbatim below.
+
+### Raw operator report (verbatim)
+
+> ### Round 3, Cycle 7 Feedback
+> 1. The timeline chart detour hasn't been fix, nor the lines looks correct
+> 2. Saved feedback via UI, after save success message, tried "Send to planner" , get error: "stale_revision: Stale revision 'run:orch-round-3-ca9148ee:12547'; current is run:orch-round-3-ca9148ee:12548. Reload feedback to refresh the hash and version; the saved version and draft are retained and nothing was approved or advanced."
+> 3. After the send to planner error, cannot save feedback updated in UI with the similar  error: "stale_revision: Stale revision 'run:orch-round-3-ca9148ee:12547'; current is run:orch-round-3-ca9148ee:12548. Reload feedback to refresh the observed hash and latest saved version; the unsaved draft is retained and nothing was approved or advanced."
+
+### Clarification recorded with the report
+
+Timeline routing remains a failed retest. Reuse the earlier screenshots and exact
+source/destination geometry requirements; passing path tests does not establish an
+acceptable visible route. Obtain a current screenshot and serving-candidate identity
+when diagnosing rather than assuming which older shape persists.
+
+The interface reports Save success and then sends revision 12547 while authority is
+at 12548. This establishes stale run-revision handling in the observed flow, not its
+exact cause. Run revision, file hash, context-local answer version and submission
+identity are distinct bindings. A successful save must propagate the new
+authoritative revision before a subsequent mutation, and an error must not leave the
+editor permanently using an obsolete revision. Optimistic concurrency must not be
+removed and arbitrary mutations must not be retried automatically.
+
+Required regression: a real browser through the loopback HTTP server and the
+production command gateway with a stub broker performs Save, Send, edit and Save
+without manual external edits, with every request and response revision, hash,
+version and delivery identity inspected independently. Include delayed observation
+replies, background refresh, conversation startup, duplicate clicks and genuine
+conflicting writes. On a real stale revision, preserve saved text, history and the
+draft, refresh authority safely and offer an explicit bounded recovery; never
+silently submit different bytes, overwrite newer content, duplicate a model turn or
+approve or advance the workflow. A failing Send must not be assumed to have lost a
+successful save.
+
+### Source-backed investigation hints (hypothesis, not acceptance)
+
+Read-only inspection of the delivered feature source suggested that feedback Save
+updates the cached run revision from its response; that Send starts a conversation
+when none is cached; that this startup saves a conversation artifact and increments
+run state but returns no revision; that the interface updates authority only when a
+revision is returned; and that Reload refreshes the document, hash and saved version
+but not run authority. The same omission was suspected for other conversation
+mutations. These hints motivated regression coverage but were not treated as an
+end-to-end reproduction of the operator's exact sequence.
+
+### Isolated end-to-end diagnosis — 20261118
+
+The full chain was later reproduced on the same unchanged candidate using headless
+Chrome, the delivered assets, a real loopback interface server and the production
+command gateway handlers, with all state newly created under a temporary directory
+and only adapter capability probes and broker startup stubbed. No model or worker was
+invoked and no gateway return value or interface behavior was patched. The observed
+boundaries were: an initial feedback read succeeded with no envelope revision; the
+first Save succeeded with envelope revision two; the first conversation startup
+persisted revision three but returned no envelope revision; the first Send used the
+older revision and was refused as stale; Reload succeeded without recovering
+authority; and the edited-draft Save was refused again. Independent filesystem
+readback found the first saved version, its exact text and a saved delivery state with
+no conversation attached, and zero broker commands queued. The draft remained in the
+browser after the refused second Save.
+
+This confirms the failure mechanism in an isolated environment; it does not capture
+the operator's original requests and does not establish a repaired outcome. The
+detailed record remains in the canonical plan folder as the cycle-seven revision
+diagnosis.
+
+### External visual reference
+
+The cycle-seven report does not introduce a new screenshot. The earlier cycle-six
+connector screenshot remains the available visual reference. Its canonical external
+source is
+`/home/zwj808/.local/state/orch/runs/orch-round-3-ca9148ee/worktrees/feature/.plans/orch-round-3/testing-feedback-assets/20261117_cycle6_connector_detours.png`
+(original operator screenshot referenced with the cycle-six report). This
+workstream's exact write scope has no product image asset path, so no relative product
+image is claimed and the file is not delivered here.
+
+### Result and disposition
+
+- Timeline connector routing: Fail, per the operator's failed retest. Still open.
+- Feedback Save (first version, after a success message): succeeded in the user
+  flow, matching the isolated reproduction.
+- First Send to planner: Fail with stale run revision. No delivery was consumed.
+- Save of edited feedback after the failed Send: Fail with stale run revision; the
+  draft was retained.
+- Reload feedback: did not recover run authority in the reproduced flow.
+
+### Overall result for cycle 7
+
+Not passed. Overall acceptance remains pending. This record does not claim that any
+reported error is fixed, does not execute acceptance, and does not authorize
+implementation or lifecycle changes.
