@@ -59,6 +59,16 @@ source and target cards so an unavoidable long route can be traced without movin
 timeline. Selection, refresh, resize and scrolling do not change the routing policy or
 the viewport.
 
+The reproduced cycle-seven relationship chain confirms the same rule on the reported
+shape: the upstream stage to REVIEW, REVIEW's fork to both reviewers, both reviewer
+inputs into MERGE and MERGE to the current NOTIFY use direct or short local paths with
+one visible arrowhead per relationship and no turn to the left of their own endpoints.
+The investigator branch stays attached on the right. A long horizontal run appears
+only where a genuinely wider relationship span requires it, never as a shared trunk or
+a false junction, and the drawing is unchanged by selection, refresh, narrow or wide
+resize and horizontal scrolling.
+
+
 The longest evidenced causal path that leads to the current node is drawn as a stable
 left-aligned main spine. When the recorded current node is absent, the primary endpoint
 is the latest-started evidenced frontier node, with an unstarted node ranking oldest and
@@ -194,6 +204,31 @@ back, refresh, reconnect and a restarted browser or server reload the durable do
 and version; an auto-refresh never overwrites an unsaved draft, and a late reply for a
 previous development or gate cannot replace the current editor.
 
+The browser adopts run authority as a fact separate from the document hash, saved
+version, draft base, request identity and conversation identity. A successful response
+may report the current run revision; only a revision for the selected run and with a
+valid numeric counter is adopted, and an older late reply never rolls authority
+backwards. A successful save applies its reported authority before any later action is
+built. Starting a feedback conversation is itself a mutation, so Send waits for the
+startup's post-effect authority and then submits with that value; it never submits with
+the pre-start token. Where an older gateway observation reports no run revision, the
+interface treats authority as unknown, reads current status or feedback explicitly and
+keeps Save and Send disabled if authority remains unavailable rather than guessing the
+next token or retrying a null revision.
+
+A genuine competing writer still causes a typed stale conflict. The successful earlier
+save remains durable, the unsaved draft and its base stay in the editor, and the
+interface gives no new authority to the failed request. Reload refreshes run authority
+together with the document hash and latest saved version, keeps the draft for explicit
+reconciliation, and a deliberate Save or Send after that reconciliation succeeds
+without a stale loop. Duplicate Save or Send clicks issue one request and reuse the
+existing conversation instead of creating another model turn; background status refresh
+cannot replace newer authority. A read that was already in flight when a save or
+submission completed is discarded rather than applied, so a deliberately slow reply
+that carries an older document, saved version or authority cannot replace the newer
+result, and the editor stays usable for an explicit reload afterwards.
+
+
 Save persists the edited text through the shared answer path and requests a visible
 reread notice in the chatbox. Send records and delivers the raw text once. The
 interface distinguishes saved, submitted and consumed states, and Save never grants
@@ -307,7 +342,15 @@ its versioned feedback editor, save-before-submit, saved/submitted labels that a
 never accepted, read-only historical NOTIFY visits, unavailable-gate honesty,
 first-creation empty-document handling, capability and busy failures that retain the
 saved version and draft, stale-document and stale-gate conflicts with draft
-preservation, external-edit recovery that refreshes hash and version without a
+preservation, the reproduced first-save, conversation-start, first-Send and later-Save
+authority sequence without a manual conflict reload, duplicate Save and Send clicks
+issuing one request with an existing conversation reused, background status not
+regressing authority, an in-flight reload discarded rather than replacing a newer save,
+a genuine competing writer refusing a stale effect and explicit
+Save after Reload succeeding, missing run authority never being guessed or used for a
+mutation, the reported cycle-seven graph with no left detour or false join across
+desktop and narrow sizes, external-edit recovery that refreshes hash and version
+without a
 matching answer, save-after-recovery with the refreshed hash and prior version,
 send-after-recovery of only the new version, explicit keep-or-replace conflict choice
 with recoverable replaced-draft history, legacy metadata blocking a null-version retry,
@@ -326,8 +369,11 @@ is made.
 No Windows UI verification is claimed from Fedora. Native desktop picker usability,
 native dialog appearance, the browser on the operator desktop, the real workflow's
 current-gate projection, durable feedback versioning and delivery receipts, real
-external-edit provenance and recovery, and the real gateway's resolution of actual historical plan and output references remain
-operator or integration evidence rather than automated proof. Browser tests use
-shared golden responses served through the real loopback server; they prove DOM
-geometry and interaction in headless Chrome, not the production gateway or human
-visual acceptance.
+external-edit provenance and recovery, and the real gateway's resolution of actual
+historical plan and output references remain operator or integration evidence rather
+than automated proof. Browser tests use shared golden responses served through the real
+loopback server; they prove DOM geometry, authority ordering and interaction in headless
+Chrome, not the production gateway, real broker delivery or human visual acceptance. The
+current-candidate screenshot and measured geometry are diagnostic evidence only; the
+operators must still retest routing, first Send, a later Save and conflict recovery from
+a freshly served candidate and record their own disposition.

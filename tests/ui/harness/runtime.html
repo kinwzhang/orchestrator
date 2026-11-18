@@ -51,6 +51,12 @@
               ? null : doc().getElementById("popup-message").textContent,
             archive: doc().getElementById("settings-archive").textContent,
             settingsHidden: doc().getElementById("settings-panel").hidden,
+            feedback: (() => {
+              try { return testState().feedback; } catch (inner) { return String(inner); }
+            })(),
+            lastFeedbackError: testState().lastFeedbackError,
+            revision: testState().state.revision,
+            authorityRunId: testState().state.authorityRunId,
           };
         } catch (inner) { payload.debug = String(inner); }
       }
@@ -1547,6 +1553,291 @@
           && (counts()["conversation.finish_planning"] || 0) === 0);
         check("editor keeps the submitted text visible",
           doc().getElementById("feedback-editor").value.includes("corrected wording"));
+      },
+
+      async routing_cycle7_reported() {
+        await ready();
+        const routing = testState().edgeRouting;
+        const evidence = testState().status.nodes.reduce(
+          (total, node) => total + (node.predecessor_ids || []).length, 0);
+        assertMeasuredEdges(evidence);
+        const find = (from, to) => routing.edges.find(
+          (edge) => edge.from === from && edge.to === to);
+        const reported = [
+          ["stage-upstream", "stage-review"],
+          ["stage-review", "attempt-code"],
+          ["stage-review", "attempt-docs"],
+          ["attempt-code", "stage-merge"],
+          ["attempt-docs", "stage-merge"],
+          ["stage-merge", "stage-notify"],
+        ];
+        const edges = reported.map(([from, to]) => find(from, to));
+        check("every reported cycle-seven relationship is present", edges.every(Boolean));
+        const manhattan = (edge) => Math.abs(edge.end.x - edge.start.x)
+          + Math.abs(edge.end.y - edge.start.y);
+        check("reported fork and join relationships never travel through a gutter",
+          edges.every((edge) => edge.kind !== "gutter" && edge.gutterX === null));
+        check("reported local relationships stay short and traceable",
+          edges.every((edge) => edge.bendCount <= 2
+            && Math.abs(edge.length - manhattan(edge)) < 3));
+        check("no reported relationship turns left of its own endpoints",
+          edges.every((edge) => edge.segments.every((segment) => {
+            const ownLeft = Math.min(edge.start.x, edge.end.x) - 8;
+            return Math.min(segment.x1, segment.x2) >= ownLeft;
+          })));
+        const notifyEdge = find("stage-merge", "stage-notify");
+        const notifySpan = notifyEdge.segments.reduce((widest, segment) => {
+          if (Math.abs(segment.y1 - segment.y2) < 0.5) {
+            return Math.max(widest, Math.abs(segment.x2 - segment.x1));
+          }
+          return widest;
+        }, 0);
+        check("MERGE to NOTIFY has no left-viewport U-turn",
+          notifyEdge.kind !== "gutter" && notifySpan < 40);
+        const mergeArrows = [...doc().querySelectorAll(
+          '#timeline-edges .edge-path[data-to="stage-merge"][marker-end]')];
+        const mergeSources = new Set(mergeArrows.map(
+          (path) => path.getAttribute("data-from")));
+        check("both reviewers reach MERGE on their own visible arrowhead",
+          mergeArrows.length === 2 && mergeSources.size === 2);
+        const investigator = find("stage-review", "attempt-investigate");
+        check("recorded investigator branch remains attached and directed",
+          Boolean(investigator) && investigator.kind !== "gutter"
+          && Boolean(doc().querySelector(
+            '#timeline-edges .edge-path[data-from="stage-review"][data-to="attempt-investigate"]')));
+
+        const signature = () => JSON.stringify(testState().edgeRouting.edges.map(
+          (edge) => [edge.from, edge.to, edge.kind, edge.bendCount, edge.gutterX]));
+        const before = signature();
+        const scroll = doc().getElementById("timeline-scroll");
+        scroll.scrollLeft = 0;
+        await sleep(80);
+        check("reported graph keeps connectors visible at the scroll origin",
+          doc().querySelectorAll("#timeline-edges .edge-path").length === evidence);
+        scroll.scrollLeft = Math.max(0, scroll.scrollWidth - scroll.clientWidth);
+        await sleep(80);
+        check("reported graph keeps every arrowhead after horizontal scrolling",
+          doc().querySelectorAll("#timeline-edges .edge-path[marker-end]").length === evidence);
+        selectNode("attempt-code");
+        check("selection does not change the reported route policy",
+          signature() === before);
+        await testState().refreshStatus();
+        await sleep(80);
+        check("refresh does not change the reported route policy",
+          signature() === before);
+        await setViewport(640, 900);
+        assertMeasuredEdges(evidence);
+        check("narrow resize keeps the reported route policy",
+          signature() === before);
+        const canvas = testState().edgeRouting.canvas;
+        check("reported routes and arrowheads stay inside the scrollable canvas",
+          testState().edgeRouting.edges.every((edge) => edge.segments.every(
+            (segment) => Math.min(segment.x1, segment.x2) >= 0
+              && Math.max(segment.x1, segment.x2) <= canvas.width
+              && Math.min(segment.y1, segment.y2) >= 0
+              && Math.max(segment.y1, segment.y2) <= canvas.height)));
+        await setViewport(1280, 900);
+        check("wide resize restores the same reported route policy",
+          signature() === before);
+      },
+
+      async feedback_authority_sequence() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        check("initial browser authority matches the status observation",
+          testState().state.revision === "run:run-1:7"
+          && testState().state.authorityRunId === "run-1");
+        setValue("feedback-editor", "authority sequence version one");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        const firstSave = testState().lastFeedbackSave;
+        check("first save request uses the observed pre-save authority",
+          lastRequest("feedback.save").expected_revision === "run:run-1:7");
+        check("first save applies its post-effect authority before returning",
+          testState().state.revision === "run:run-1:8"
+          && firstSave.delivery === "saved");
+        click("feedback-send");
+        await waitFor(() => testState().lastFeedbackSubmit);
+        const start = lastRequest("conversation.start");
+        const submit = lastRequest("feedback.submit");
+        check("Send awaits conversation startup authority before submitting",
+          start.expected_revision === "run:run-1:8"
+          && submit.expected_revision === "run:run-1:9");
+        check("startup cannot stale its own first Send",
+          testState().lastFeedbackError === undefined
+          && (counts()["feedback.submit"] || 0) === 1);
+        check("Send submits exactly the durable saved version once",
+          submit.params.answer_version === firstSave.version
+          && testState().lastFeedbackSubmit.version === firstSave.version
+          && (counts()["feedback.save"] || 0) === 1);
+        setValue("feedback-editor", "authority sequence version two");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave.version === firstSave.version + 1);
+        const secondSave = testState().lastFeedbackSave;
+        check("save after Send uses current authority and advances one version",
+          lastRequest("feedback.save").expected_revision === "run:run-1:9"
+          && testState().state.revision === "run:run-1:10"
+          && secondSave.priorVersion === firstSave.version
+          && secondSave.delivery === "saved");
+        check("the full sequence never needed a manual conflict reload",
+          testState().lastFeedbackError === undefined
+          && (counts()["feedback.get"] || 0) === 1);
+      },
+
+      async feedback_authority_duplicate() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "duplicate control version one");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        click("feedback-send");
+        await waitFor(() => testState().lastFeedbackSubmit);
+        const firstVersion = testState().lastFeedbackSubmit.version;
+        const startCount = counts()["conversation.start"] || 0;
+        setValue("feedback-editor", "duplicate control version two");
+        click("feedback-save");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave.version === firstVersion + 1);
+        await sleep(150);
+        check("duplicate Save clicks issue one write",
+          (counts()["feedback.save"] || 0) === 2);
+        const savedVersion = testState().lastFeedbackSave.version;
+        click("feedback-send");
+        click("feedback-send");
+        await waitFor(() => (counts()["feedback.submit"] || 0) === 2);
+        await sleep(150);
+        check("duplicate Send clicks issue one submission",
+          (counts()["feedback.submit"] || 0) === 2
+          && (counts()["conversation.start"] || 0) === startCount);
+        check("existing conversation is reused without another startup",
+          lastRequest("feedback.submit").params.conversation_id
+            === testState().lastFeedbackSubmit.conversation
+          && lastRequest("feedback.submit").params.answer_version === savedVersion);
+        const authority = testState().state.revision;
+        await testState().refreshStatus();
+        await sleep(80);
+        check("background status refresh cannot regress authority",
+          testState().state.revision === authority
+          && authority === "run:run-1:10");
+        check("duplicate controls never duplicate a model turn",
+          (counts()["conversation.start"] || 0) === startCount
+          && (counts()["workflow.action"] || 0) === 0);
+      },
+
+      async feedback_authority_conflict() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "conflict durable version one");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        const durable = testState().lastFeedbackSave;
+        check("successful prior Save remains durable before the conflict",
+          durable.delivery === "saved"
+          && testState().state.revision === "run:run-1:8");
+        setValue("feedback-editor", "conflict retained draft two");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackError === "stale_revision");
+        check("a genuine competing writer refuses the stale effect",
+          doc().getElementById("feedback-notice").textContent.includes("stale_revision"));
+        check("stale authority keeps the durable saved version",
+          testState().feedback.answer.answer_version === durable.version
+          && testState().state.revision === "run:run-1:8");
+        check("stale authority keeps the unsaved draft and base",
+          doc().getElementById("feedback-editor").value === "conflict retained draft two"
+          && testState().feedback.authorityCurrent === true);
+        check("stale authority grants no new mutation authority",
+          lastRequest("feedback.save").expected_revision === "run:run-1:8");
+        click("feedback-reload");
+        await waitFor(() => (counts()["feedback.get"] || 0) >= 2
+          && testState().state.revision === "run:run-1:9");
+        check("Reload refreshes run authority, hash and latest version",
+          testState().state.revision === "run:run-1:9"
+          && testState().feedback.latestVersion === durable.version
+          && testState().feedback.authorityCurrent === true);
+        check("Reload keeps the draft for explicit reconciliation",
+          doc().getElementById("feedback-editor").value === "conflict retained draft two"
+          && !doc().getElementById("feedback-conflict").hidden);
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave.version === durable.version + 1);
+        check("explicit Save after Reload uses refreshed authority without a loop",
+          lastRequest("feedback.save").expected_revision === "run:run-1:9"
+          && testState().state.revision === "run:run-1:10"
+          && testState().lastFeedbackSave.delivery === "saved");
+        check("conflict recovery never auto-submits or approves",
+          (counts()["feedback.submit"] || 0) === 0
+          && (counts()["workflow.action"] || 0) === 0);
+      },
+
+      async feedback_authority_legacy() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        check("a read without run authority is not guessed as a token",
+          testState().state.revision == null
+          && testState().feedback.authorityCurrent === false);
+        check("unknown run authority disables dependent mutations",
+          doc().getElementById("feedback-save").disabled
+          && doc().getElementById("feedback-send").disabled
+          && doc().getElementById("feedback-notice").textContent
+            .includes("No current run authority"));
+        setValue("feedback-editor", "legacy authority draft");
+        click("feedback-save");
+        click("feedback-send");
+        await sleep(200);
+        check("unknown authority sends no save or submission",
+          (counts()["feedback.save"] || 0) === 0
+          && (counts()["feedback.submit"] || 0) === 0
+          && (counts()["conversation.start"] || 0) === 0);
+        click("feedback-reload");
+        await sleep(400);
+        check("explicit Reload still cannot invent missing authority",
+          (counts()["feedback.save"] || 0) === 0
+          && testState().state.revision == null
+          && testState().feedback.authorityCurrent === false);
+        check("legacy authority never approves, advances or dispatches",
+          (counts()["workflow.action"] || 0) === 0
+          && !doc().getElementById("feedback-delivery").textContent
+            .includes("delivery submitted"));
+      },
+
+      async feedback_authority_delayed_read() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "delayed read version one");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        const first = testState().lastFeedbackSave;
+        check("delayed-read baseline save uses current authority",
+          testState().state.revision === "run:run-1:8" && first.delivery === "saved");
+        click("feedback-reload");
+        await sleep(120);
+        setValue("feedback-editor", "delayed read version two");
+        click("feedback-save");
+        await waitFor(() => (testState().lastFeedbackSave || {}).version === first.version + 1);
+        check("save after an in-flight reload uses current authority",
+          lastRequest("feedback.save").expected_revision === "run:run-1:8"
+          && testState().state.revision === "run:run-1:9");
+        await sleep(1800);
+        check("late reload observation never replaces newer authority",
+          testState().state.revision === "run:run-1:9");
+        check("late reload observation never replaces saved bytes",
+          doc().getElementById("feedback-editor").value === "delayed read version two");
+        check("late reload observation never replaces saved version",
+          testState().feedback.latestVersion === first.version + 1);
+        check("late reload observation keeps authority current",
+          testState().feedback.authorityCurrent === true);
+        check("late reload observation leaves Save available",
+          !doc().getElementById("feedback-save").disabled);
+        click("feedback-reload");
+        await waitFor(() => (counts()["feedback.get"] || 0) >= 3);
+        await sleep(200);
+        check("explicit reload after a discarded reply still refreshes",
+          testState().state.revision === "run:run-1:9"
+          && testState().feedback.latestVersion === first.version + 1
+          && doc().getElementById("feedback-editor").value === "delayed read version two");
+        check("delayed observation never duplicates a write or model turn",
+          (counts()["feedback.save"] || 0) === 2
+          && (counts()["conversation.start"] || 0) === 0
+          && (counts()["workflow.action"] || 0) === 0);
       },
 
       async feedback_unavailable() {
