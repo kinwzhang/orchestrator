@@ -47,6 +47,49 @@ CASE_BY_OPERATION = {
 
 FEEDBACK_DOCUMENT_PATH = "/tmp/orch-gateway/testing-feedback.md"
 
+AUTHORITY_MUTATIONS = {
+    "answers.notify", "answers.save", "archive.create", "audit.decide", "chat.send",
+    "cleanup.confirm", "conversation.exit", "conversation.finish_planning",
+    "conversation.start", "feedback.save", "feedback.submit", "files.save",
+    "integration.decide", "integration.review", "integration.verify", "workflow.action",
+}
+AUTHORITY_READS = {"status.get", "feedback.get"}
+# A submission records delivery without advancing durable run state in the
+# reproduced cycle-seven table; the other run mutations advance it.
+NON_ADVANCING_MUTATIONS = {"feedback.submit"}
+
+
+def _authority_path(data_dir: Path) -> Path:
+    return data_dir / "run-authority.json"
+
+
+def _read_authority(data_dir: Path) -> dict:
+    path = _authority_path(data_dir)
+    if path.is_file():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return {}
+    return {}
+
+
+def _write_authority(data_dir: Path, value: dict) -> None:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    _authority_path(data_dir).write_text(json.dumps(value), encoding="utf-8")
+
+
+def _authority_sequence(data_dir: Path, run_id: str) -> int:
+    authority = _read_authority(data_dir)
+    if run_id not in authority:
+        authority[run_id] = int(os.environ.get("ORCH_FAKE_RUN_AUTHORITY_START") or "7")
+        _write_authority(data_dir, authority)
+    return int(authority[run_id])
+
+
+def _authority_token(run_id: str, sequence: int) -> str:
+    return f"run:{run_id}:{sequence}"
+
+
 
 def _feedback_state_path(data_dir: Path) -> Path:
     return data_dir / "feedback.json"
@@ -417,6 +460,86 @@ def _development_list(golden: dict, data_dir: Path) -> None:
     _write_settings(data_dir, _read_settings(data_dir))  # ensure the directory exists
 
 
+def _authority_precheck(cases: dict, request: dict, data_dir: Path) -> dict | None:
+    run_id = request.get("run_id")
+    operation = request.get("operation")
+    if not run_id or operation not in AUTHORITY_MUTATIONS:
+        return None
+    if os.environ.get("ORCH_FAKE_DROP_RUN_REVISION"):
+        return None
+    current = _authority_sequence(data_dir, run_id)
+    expected = request.get("expected_revision")
+    if expected is not None and expected != _authority_token(run_id, current):
+        refused = json.loads(json.dumps(cases["error_stale_revision"]))
+        refused["response"]["run_id"] = run_id
+        return refused
+    return None
+
+
+def _apply_authority(cases: dict, request: dict, golden: dict, data_dir: Path) -> dict:
+    """Model durable run authority for the shared gateway cases.
+
+    A read reports the authority of its own coherent observation. A successful
+    mutation must carry the current authority; startup and other advancing
+    mutations report and persist the post-effect counter. An old or mismatched
+    expected revision is refused as stale, so a browser that submits with the
+    pre-start token fails exactly like the reported production defect.
+    """
+    run_id = request.get("run_id")
+    operation = request.get("operation")
+    if os.environ.get("ORCH_FAKE_DROP_RUN_REVISION"):
+        response = golden.get("response") or {}
+        if operation == "development.list":
+            result = response.get("result") or {}
+            for development in result.get("developments") or []:
+                if isinstance(development, dict):
+                    development.pop("revision", None)
+            return golden
+        response.pop("revision", None)
+        result = response.get("result")
+        if isinstance(result, dict) and isinstance(result.get("run"), dict):
+            result["run"].pop("revision", None)
+        return golden
+    if not run_id:
+        return golden
+    response = golden.get("response") or {}
+    if response.get("error"):
+        return golden
+    if operation in AUTHORITY_READS:
+        sequence = _authority_sequence(data_dir, run_id)
+        response["revision"] = _authority_token(run_id, sequence)
+        result = response.get("result")
+        if operation == "status.get" and isinstance(result, dict):
+            run = result.get("run")
+            if isinstance(run, dict):
+                run["revision"] = response["revision"]
+        return golden
+    if operation not in AUTHORITY_MUTATIONS:
+        return golden
+    current = _authority_sequence(data_dir, run_id)
+    expected = request.get("expected_revision")
+    if expected is not None and expected != _authority_token(run_id, current):
+        refused = json.loads(json.dumps(cases["error_stale_revision"]))
+        refused["response"]["run_id"] = run_id
+        return refused
+    if operation not in NON_ADVANCING_MUTATIONS:
+        current += 1
+        authority = _read_authority(data_dir)
+        authority[run_id] = current
+        _write_authority(data_dir, authority)
+    response["revision"] = _authority_token(run_id, current)
+    threshold = int(os.environ.get("ORCH_FAKE_COMPETING_WRITE_AFTER_SAVE") or "0")
+    if operation == "feedback.save" and threshold > 0:
+        marker = data_dir / "competing-authority-applied"
+        history = _feedback_history(data_dir)
+        if history.get("saves", 0) >= threshold and not marker.exists():
+            authority = _read_authority(data_dir)
+            authority[run_id] = current + 1
+            _write_authority(data_dir, authority)
+            marker.write_text("competing writer advanced authority", encoding="utf-8")
+    return golden
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 4 or argv[0] != "gateway" or argv[2] != "--input" or argv[3] != "-":
         return 2
@@ -430,6 +553,22 @@ def main(argv: list[str]) -> int:
     data_dir.mkdir(parents=True, exist_ok=True)
     _write_request(data_dir, request)
     operation = request.get("operation")
+    # An optional deliberately slow observation lets a test prove that a late
+    # reply carrying an older snapshot cannot replace newer authority or bytes.
+    observed_authority = None
+    delay_operation = os.environ.get("ORCH_FAKE_DELAY_OPERATION")
+    if delay_operation and delay_operation == operation:
+        counter_path = data_dir / f"delay-count-{operation.replace('.', '-')}"
+        count = int(counter_path.read_text()) if counter_path.is_file() else 0
+        count += 1
+        counter_path.write_text(str(count), encoding="utf-8")
+        delay_from = int(os.environ.get("ORCH_FAKE_DELAY_FROM") or "0")
+        seconds = float(os.environ.get("ORCH_FAKE_DELAY_SECONDS") or "0")
+        run_id = request.get("run_id")
+        if seconds > 0 and count == delay_from and run_id:
+            observed_authority = _authority_token(
+                run_id, _authority_sequence(data_dir, run_id))
+            time.sleep(seconds)
     if mode == "events":
         streams = json.loads((FIXTURES / "streams.json").read_text(encoding="utf-8"))
         frames = streams["journal_open_event_heartbeat_end"]["frames"]
@@ -445,7 +584,10 @@ def main(argv: list[str]) -> int:
     fail = os.environ.get("ORCH_FAKE_FAIL_OPERATION")
     fail_once = os.environ.get("ORCH_FAKE_FAIL_ONCE")
     marker = data_dir / f"failed-once-{fail_once}" if fail_once else None
-    if fail and fail == operation:
+    refused = _authority_precheck(cases, request, data_dir)
+    if refused is not None:
+        golden = refused
+    elif fail and fail == operation:
         golden = json.loads(json.dumps(cases["error_capability_unavailable"]))
     elif fail_once and fail_once == operation and marker is not None and not marker.exists():
         marker.write_text("failed once", encoding="utf-8")
@@ -475,10 +617,19 @@ def main(argv: list[str]) -> int:
             golden = json.loads(json.dumps(cases[case_id]))
     if operation == "development.create" and golden["response"].get("result"):
         _echo_development_create(golden, request)
+    golden = _apply_authority(cases, request, golden, data_dir)
     response = json.loads(json.dumps(golden["response"]))
     response["request_id"] = request.get("request_id", response["request_id"])
     response["run_id"] = request.get("run_id")
     response["operation"] = operation
+    if observed_authority is not None and operation in AUTHORITY_READS:
+        # The delayed observation reports the authority it saw before sleeping,
+        # exactly like a late reply produced from an older coherent read.
+        response["revision"] = observed_authority
+        if operation == "status.get" and isinstance(response.get("result"), dict):
+            run = response["result"].get("run")
+            if isinstance(run, dict):
+                run["revision"] = observed_authority
     if operation == "development.list":
         _development_list(golden, data_dir)
         response = json.loads(json.dumps(golden["response"]))

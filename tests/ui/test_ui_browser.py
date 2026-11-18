@@ -34,7 +34,9 @@ def prepare_environment(monkeypatch, *, fail_operation=None, status_case=None,
                         requirement_path=None, extra_slugs=None,
                         fail_once=None, status_file=None,
                         mutate_on_refresh=False, external_edit=None,
-                        external_after_save=None, drop_feedback_version=False):
+                        external_after_save=None, drop_feedback_version=False,
+                        drop_run_revision=False, competing_write_after_save=None,
+                        delay_operation=None, delay_seconds=None, delay_from=None):
     if fail_operation:
         monkeypatch.setenv("ORCH_FAKE_FAIL_OPERATION", fail_operation)
     else:
@@ -76,6 +78,23 @@ def prepare_environment(monkeypatch, *, fail_operation=None, status_case=None,
         monkeypatch.setenv("ORCH_FAKE_FEEDBACK_GET_DROP_VERSION", "1")
     else:
         monkeypatch.delenv("ORCH_FAKE_FEEDBACK_GET_DROP_VERSION", raising=False)
+    if drop_run_revision:
+        monkeypatch.setenv("ORCH_FAKE_DROP_RUN_REVISION", "1")
+    else:
+        monkeypatch.delenv("ORCH_FAKE_DROP_RUN_REVISION", raising=False)
+    if competing_write_after_save:
+        monkeypatch.setenv("ORCH_FAKE_COMPETING_WRITE_AFTER_SAVE",
+                           str(competing_write_after_save))
+    else:
+        monkeypatch.delenv("ORCH_FAKE_COMPETING_WRITE_AFTER_SAVE", raising=False)
+    if delay_operation:
+        monkeypatch.setenv("ORCH_FAKE_DELAY_OPERATION", delay_operation)
+        monkeypatch.setenv("ORCH_FAKE_DELAY_SECONDS", str(delay_seconds or 1.5))
+        monkeypatch.setenv("ORCH_FAKE_DELAY_FROM", str(delay_from or 1))
+    else:
+        monkeypatch.delenv("ORCH_FAKE_DELAY_OPERATION", raising=False)
+        monkeypatch.delenv("ORCH_FAKE_DELAY_SECONDS", raising=False)
+        monkeypatch.delenv("ORCH_FAKE_DELAY_FROM", raising=False)
 
 
 def run_scenario(harness, scenario: str, tmp_path: Path, monkeypatch,
@@ -86,7 +105,12 @@ def run_scenario(harness, scenario: str, tmp_path: Path, monkeypatch,
                  mutate_on_refresh: bool = False,
                  external_edit: str | None = None,
                  external_after_save: int | None = None,
-                 drop_feedback_version: bool = False) -> dict:
+                 drop_feedback_version: bool = False,
+                 drop_run_revision: bool = False,
+                 competing_write_after_save: int | None = None,
+                 delay_operation: str | None = None,
+                 delay_seconds: float | None = None,
+                 delay_from: int | None = None) -> dict:
     chrome = chrome_executable()
     if chrome is None:
         pytest.skip("Chrome/Chromium headless prerequisite is not installed")
@@ -96,7 +120,11 @@ def run_scenario(harness, scenario: str, tmp_path: Path, monkeypatch,
         fail_once=fail_once, status_file=status_file,
         mutate_on_refresh=mutate_on_refresh, external_edit=external_edit,
         external_after_save=external_after_save,
-        drop_feedback_version=drop_feedback_version)
+        drop_feedback_version=drop_feedback_version,
+        drop_run_revision=drop_run_revision,
+        competing_write_after_save=competing_write_after_save,
+        delay_operation=delay_operation, delay_seconds=delay_seconds,
+        delay_from=delay_from)
     user_data = tmp_path / f"chrome-{scenario}"
     user_data.mkdir()
     url = f"{harness.base_url}/harness/runtime.html?scenario={scenario}"
@@ -1154,3 +1182,177 @@ def test_legacy_feedback_metadata_blocks_null_version_retry(
     assert "no save is attempted for unknown legacy metadata" in names
     assert "feedback.save" not in [item["operation"]
                                    for item in ui_server.request_log()]
+
+
+def test_first_send_adopts_startup_authority_and_saves_next_version(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback-authority", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(ui_server, "feedback_authority_sequence",
+                           tmp_path, monkeypatch, status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "initial browser authority matches the status observation",
+        "first save request uses the observed pre-save authority",
+        "first save applies its post-effect authority before returning",
+        "Send awaits conversation startup authority before submitting",
+        "startup cannot stale its own first Send",
+        "Send submits exactly the durable saved version once",
+        "save after Send uses current authority and advances one version",
+        "the full sequence never needed a manual conflict reload",
+    ):
+        assert expected in names
+    log = ui_server.request_log()
+    saves = [item for item in log if item["operation"] == "feedback.save"]
+    starts = [item for item in log if item["operation"] == "conversation.start"]
+    submits = [item for item in log if item["operation"] == "feedback.submit"]
+    assert [item["expected_revision"] for item in saves] == [
+        "run:run-1:7", "run:run-1:9"]
+    assert [item["expected_revision"] for item in starts] == ["run:run-1:8"]
+    assert [item["expected_revision"] for item in submits] == ["run:run-1:9"]
+    state = json.loads((ui_server.fake_dir / "feedback.json").read_text(encoding="utf-8"))
+    versions = state["versions"]
+    assert [version["version"] for version in versions] == [1, 2, 3]
+    assert versions[1]["delivery"] == "submitted"
+    assert versions[1]["text"] == "authority sequence version one"
+    assert versions[2]["delivery"] == "saved"
+    assert versions[2]["text"] == "authority sequence version two"
+    assert "workflow.action" not in [item["operation"] for item in log]
+
+
+def test_duplicate_feedback_clicks_reuse_one_action_and_conversation(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback-duplicate", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(ui_server, "feedback_authority_duplicate",
+                           tmp_path, monkeypatch, status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "duplicate Save clicks issue one write",
+        "duplicate Send clicks issue one submission",
+        "existing conversation is reused without another startup",
+        "background status refresh cannot regress authority",
+        "duplicate controls never duplicate a model turn",
+    ):
+        assert expected in names
+    log = ui_server.request_log()
+    assert len([item for item in log if item["operation"] == "feedback.save"]) == 2
+    assert len([item for item in log if item["operation"] == "feedback.submit"]) == 2
+    assert len([item for item in log if item["operation"] == "conversation.start"]) == 1
+    submit_ids = [item["request_id"] for item in log
+                  if item["operation"] == "feedback.submit"]
+    assert len(set(submit_ids)) == 2
+
+
+def test_competing_writer_requires_reload_then_explicit_save(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback-authority-conflict", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(
+        ui_server, "feedback_authority_conflict", tmp_path, monkeypatch,
+        status_file=status_file, competing_write_after_save=1)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "successful prior Save remains durable before the conflict",
+        "a genuine competing writer refuses the stale effect",
+        "stale authority keeps the durable saved version",
+        "stale authority keeps the unsaved draft and base",
+        "stale authority grants no new mutation authority",
+        "Reload refreshes run authority, hash and latest version",
+        "Reload keeps the draft for explicit reconciliation",
+        "explicit Save after Reload uses refreshed authority without a loop",
+        "conflict recovery never auto-submits or approves",
+    ):
+        assert expected in names
+    log = ui_server.request_log()
+    saves = [item for item in log if item["operation"] == "feedback.save"]
+    assert [item["expected_revision"] for item in saves] == [
+        "run:run-1:7", "run:run-1:8", "run:run-1:9"]
+    state = json.loads((ui_server.fake_dir / "feedback.json").read_text(encoding="utf-8"))
+    assert [version["version"] for version in state["versions"]] == [1, 2, 3]
+    assert state["versions"][1]["text"] == "conflict durable version one"
+    assert state["versions"][2]["text"] == "conflict retained draft two"
+    assert not [item for item in log if item["operation"] == "feedback.submit"]
+    assert not [item for item in log if item["operation"] == "workflow.action"]
+
+
+def test_missing_run_authority_never_invents_a_mutation_token(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback-authority-legacy", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(
+        ui_server, "feedback_authority_legacy", tmp_path, monkeypatch,
+        status_file=status_file, drop_run_revision=True)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "a read without run authority is not guessed as a token",
+        "unknown run authority disables dependent mutations",
+        "unknown authority sends no save or submission",
+        "explicit Reload still cannot invent missing authority",
+        "legacy authority never approves, advances or dispatches",
+    ):
+        assert expected in names
+    log = ui_server.request_log()
+    assert not [item for item in log if item["operation"] == "feedback.save"]
+    assert not [item for item in log if item["operation"] == "feedback.submit"]
+    assert not [item for item in log if item["operation"] == "conversation.start"]
+
+
+def test_late_reload_observation_cannot_replace_newer_save(
+        ui_server, tmp_path, monkeypatch, gateway_v1_feedback_cases):
+    status_file = feedback_status_file(
+        tmp_path, "feedback-authority-delayed", gateway_v1_feedback_cases, "current")
+    payload = run_scenario(
+        ui_server, "feedback_authority_delayed_read", tmp_path, monkeypatch,
+        status_file=status_file, delay_operation="feedback.get",
+        delay_seconds=1.6, delay_from=2)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "delayed-read baseline save uses current authority",
+        "save after an in-flight reload uses current authority",
+        "late reload observation never replaces newer authority",
+        "late reload observation never replaces saved bytes",
+        "late reload observation never replaces saved version",
+        "late reload observation keeps authority current",
+        "late reload observation leaves Save available",
+        "explicit reload after a discarded reply still refreshes",
+        "delayed observation never duplicates a write or model turn",
+    ):
+        assert expected in names
+    log = ui_server.request_log()
+    saves = [item for item in log if item["operation"] == "feedback.save"]
+    assert [item["expected_revision"] for item in saves] == [
+        "run:run-1:7", "run:run-1:8"]
+    state = json.loads((ui_server.fake_dir / "feedback.json").read_text(encoding="utf-8"))
+    assert [version["version"] for version in state["versions"]] == [1, 2, 3]
+    assert state["versions"][2]["text"] == "delayed read version two"
+    assert not [item for item in log if item["operation"] == "workflow.action"]
+
+
+def test_reported_cycle_seven_graph_has_no_left_detour_or_false_join(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    status_file = write_status(
+        tmp_path, "cycle7-reported", review_merge_result(gateway_v1_graph_cases))
+    payload = run_scenario(ui_server, "routing_cycle7_reported",
+                           tmp_path, monkeypatch, status_file=status_file)
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "every reported cycle-seven relationship is present",
+        "reported fork and join relationships never travel through a gutter",
+        "reported local relationships stay short and traceable",
+        "no reported relationship turns left of its own endpoints",
+        "MERGE to NOTIFY has no left-viewport U-turn",
+        "both reviewers reach MERGE on their own visible arrowhead",
+        "recorded investigator branch remains attached and directed",
+        "reported graph keeps connectors visible at the scroll origin",
+        "reported graph keeps every arrowhead after horizontal scrolling",
+        "selection does not change the reported route policy",
+        "refresh does not change the reported route policy",
+        "narrow resize keeps the reported route policy",
+        "reported routes and arrowheads stay inside the scrollable canvas",
+        "wide resize restores the same reported route policy",
+    ):
+        assert expected in names
+    log = ui_server.request_log()
+    assert not [item for item in log if item["operation"] == "workflow.action"]
+
