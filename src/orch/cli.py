@@ -1749,7 +1749,8 @@ def _gateway_conversation(store, request, feature, state, params, resolution=Non
         return {"conversation": _conversation_dict(view),
                 "receipt": OperationReceipt(
                     id=request.request_id, state="complete",
-                    original_response={"status": receipt.status}).model_dump(mode="json")}
+                    original_response={"status": receipt.state,
+                                       "detail": receipt.detail}).model_dump(mode="json")}
     raise GatewayFault("validation", "invalid_request", request.operation)
 
 
@@ -2527,6 +2528,26 @@ def _gateway_cleanup_confirm(store, entry, feature, state, params):
             "receipt": _gateway_ref(receipt_path)}
 
 
+def _authority_for_success(store: StateStore, request, observed_state, reported):
+    """Return the run authority a successful run-scoped response must carry.
+
+    Mutations report the revision persisted after their effect, so a dependent
+    action can use it instead of the pre-effect token. Reads report the revision
+    of the same coherent observation that built their result; they never reload a
+    newer revision and pair it with an older document, gate or version snapshot.
+    """
+
+    from orch.contracts import RUN_AUTHORITY_OPERATIONS
+
+    if request.operation not in RUN_AUTHORITY_OPERATIONS:
+        return reported
+    if request.operation in {"status.get", "feedback.get"}:
+        if observed_state is None:
+            return None
+        return _run_revision_text(observed_state)
+    return _run_revision_text(store.load(request.run_id))
+
+
 def _gateway_request(store: StateStore, request) -> dict:
     from orch.contracts import GatewayResponse
 
@@ -2567,8 +2588,7 @@ def _gateway_request(store: StateStore, request) -> dict:
             _require_revision(request, current)
         result, new_revision = _dispatch_operation(
             store, request, entry, feature, state, resolution)
-        if new_revision is None:
-            new_revision = None
+        new_revision = _authority_for_success(store, request, state, new_revision)
         response = GatewayResponse(
             request_id=request.request_id, operation=request.operation,
             run_id=request.run_id, revision=new_revision, replayed=False,
