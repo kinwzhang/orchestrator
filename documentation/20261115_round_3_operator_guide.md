@@ -428,3 +428,62 @@ provenance, receipts and the lifecycle. It also covers the delivery race where t
 canonical file changes between submission validation and broker consumption. It
 does not prove real model replies, native desktop appearance, Windows behaviour or
 human acceptance. Automated and prior evidence is not human acceptance.
+
+## Run authority after Save and conversation startup (round eight)
+
+The production command-line gateway now reports the current run authority on every
+successful action that belongs to a run. Most importantly, starting the first
+testing-feedback conversation reports the authority that exists *after* the
+conversation record is durable. Before this change, startup advanced the run but
+returned no authority, so an immediately following Send used the older token and
+was refused as stale; the later Save inherited the same obsolete token. The first
+Send after startup now proceeds with the returned authority, and a later Save uses
+the authority reported by the completed actions rather than the token observed
+before them.
+
+The same rule covers the other conversation actions, chat, planning answer save
+and notify, feedback save and submit, workflow actions, audit decisions,
+integration verification and decisions, archive creation and cleanup confirmation.
+A successful action reports the authority persisted after its effect, even when
+that action did not advance the run. Settings keep their configuration authority
+and development creation keeps its registry authority; those are separate domains
+and are not replaced by run authority.
+
+Reads are coherent observations, not mutation authority. Status and feedback reads
+still require no expected authority, but they now report the authority of the same
+observation used to build their result. A read never reloads a newer authority and
+pairs it with an older document, gate or version snapshot. A replay returns its
+original recorded response and original authority; it is history, not a fresh
+observation, and it cannot roll the interface backwards. A failed action reports
+no authority at all, so the next step must refresh rather than guess.
+
+Run authority, feedback document hash, context-local saved version, and request,
+conversation or delivery identity remain separate facts. Advancing one never
+substitutes for another. None of these actions approves execution, accepts
+delivery, advances a stage, reopens work or dispatches a repair.
+
+Operator checks remain the documented fresh-process commands:
+
+```bash
+uv run orch status <slug> --json
+uv run orch watch <slug> --json
+uv run orch ui
+```
+
+Round-eight automated evidence uses a temporary store, isolated configuration, a
+stub adapter executable and a stub broker that records queued commands without
+starting a model. It drives real headless Chrome through the real loopback server
+and the production command-line gateway through the complete first-conversation
+sequence: save version one, start the feedback conversation, Send exactly version
+one once, edit, and save version two without a manual reload. An independent trace
+shows the authority on each request and response, and an independent read-back of
+durable history, immutable version copies, receipts, the queued message and the
+unchanged lifecycle confirms the outcome. Separate real-HTTP journeys cover a
+competing writer, an explicit recovery save without a stale loop, replay of an
+original request, and the other conversation and answer actions. These checks do
+not prove real model replies, native desktop appearance, Windows behaviour or
+human acceptance. The reported timeline routing failure remains a separate failed
+human retest and is not established by this gateway evidence; the operator must
+retest routing, first Send, later Save and conflict recovery from a freshly served
+candidate.
+

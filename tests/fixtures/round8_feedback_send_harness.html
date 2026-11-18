@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>orch round-eight first save, start, send and later save</title>
+</head>
+<body>
+  <iframe id="app" src="/" width="1280" height="900"></iframe>
+  <pre id="results">PENDING</pre>
+  <script>
+    "use strict";
+    const frame = document.getElementById("app");
+    const results = [];
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    function check(name, ok, detail) {
+      results.push(detail === undefined ? { name, ok: Boolean(ok) }
+                                        : { name, ok: Boolean(ok), detail });
+    }
+    function doc() { return frame.contentDocument; }
+    function win() { return frame.contentWindow; }
+    function byId(id) { return doc().getElementById(id); }
+    function setValue(id, value) {
+      const element = byId(id);
+      element.value = value;
+      element.dispatchEvent(new (win().Event)("input", { bubbles: true }));
+    }
+    async function waitFor(fn, timeout = 30000) {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        try { if (fn()) return true; } catch (error) { /* frame not ready */ }
+        await sleep(60);
+      }
+      throw new Error("waitFor timed out");
+    }
+    function testState() { return win().__orchTest; }
+    async function ready() {
+      await waitFor(() => testState() && testState().ready);
+      await waitFor(() => testState().status && testState().status.testing_feedback);
+      await waitFor(() => testState().feedback && testState().feedback.loaded !== false);
+      await sleep(120);
+    }
+    function requests(operation) {
+      return testState().lastRequests.filter((item) => item.operation === operation);
+    }
+    function finish(error) {
+      const payload = { pass: error === undefined && results.every((item) => item.ok), results };
+      if (error) {
+        payload.error = String(error && error.stack ? error.stack : error);
+        try {
+          payload.debug = {
+            status: testState().status,
+            requests: testState().lastRequests.slice(-10),
+            feedback: testState().feedback,
+            notice: byId("feedback-notice").textContent,
+            error: testState().lastFeedbackError,
+          };
+        } catch (inner) { payload.debug = String(inner); }
+      }
+      document.getElementById("results").textContent = JSON.stringify(payload);
+    }
+
+    async function run() {
+      await ready();
+      const context = testState().status.testing_feedback.context;
+      check("the current human-test gate is shown", Boolean(context.node_id));
+      check("the browser can Save and Send", !byId("feedback-panel").hidden
+        && !byId("feedback-save").disabled);
+
+      const first = "round eight first feedback version\n\nfirst body\n";
+      setValue("feedback-editor", first);
+      byId("feedback-save").click();
+      await waitFor(() => testState().lastFeedbackSave
+        && testState().lastFeedbackSave.version === 1);
+      const saveOne = testState().lastFeedbackSave;
+      const saveOneRequest = requests("feedback.save").pop();
+      check("the first Save writes version one", saveOne.delivery === "saved",
+        saveOne);
+      check("the first Save uses the observed empty-document marker",
+        saveOne.expectedHash === "0".repeat(64) && saveOne.priorVersion === null);
+      const authorityAfterSave = testState().state.revision;
+
+      testState().lastFeedbackSubmit = null;
+      testState().lastFeedbackError = null;
+      byId("feedback-send").click();
+      await waitFor(() => testState().lastFeedbackSubmit
+        || testState().lastFeedbackError, 45000);
+      check("Send did not fail with a stale revision",
+        !testState().lastFeedbackError, testState().lastFeedbackError);
+      const submit = testState().lastFeedbackSubmit;
+      check("the first Send submits exactly version one", Boolean(submit)
+        && submit.version === 1 && submit.answerVersion === 1, submit);
+      check("the submission reports the started conversation",
+        Boolean(submit && submit.conversation), submit);
+      check("submitted is not claimed as accepted", submit
+        && submit.delivery === "submitted");
+      const startRequests = requests("conversation.start");
+      const submitRequest = requests("feedback.submit").pop();
+      check("conversation startup ran exactly once", startRequests.length === 1);
+      check("the Send request follows startup authority",
+        submitRequest.expected_revision !== saveOneRequest.expected_revision,
+        { save: saveOneRequest.expected_revision,
+          submit: submitRequest && submitRequest.expected_revision,
+          started: startRequests[0] && startRequests[0].expected_revision,
+          authority: authorityAfterSave });
+
+      const second = "round eight second feedback version\n\nedited after send\n";
+      setValue("feedback-editor", second);
+      testState().lastFeedbackSave = null;
+      testState().lastFeedbackError = null;
+      byId("feedback-save").click();
+      await waitFor(() => testState().lastFeedbackSave
+        || testState().lastFeedbackError, 45000);
+      check("the later Save did not fail with a stale revision",
+        !testState().lastFeedbackError, testState().lastFeedbackError);
+      const saveTwo = testState().lastFeedbackSave;
+      check("the later Save writes version two", saveTwo && saveTwo.version === 2,
+        saveTwo);
+      check("the later Save uses the prior durable version",
+        saveTwo && saveTwo.priorVersion === 1, saveTwo);
+      const saveTwoRequest = requests("feedback.save").pop();
+      check("the later Save uses current run authority",
+        saveTwoRequest.expected_revision === submitRequest.expected_revision,
+        { request: saveTwoRequest.expected_revision,
+          submit: submitRequest.expected_revision,
+          observed: testState().state.revision });
+      check("the editor keeps the saved text", byId("feedback-editor").value === second);
+      check("no workflow action, approval or repair was requested",
+        (testState().requestCounts["workflow.action"] || 0) === 0);
+      results.push({
+        name: "request authority trace",
+        ok: true,
+        detail: testState().lastRequests
+          .filter((item) => ["feedback.save", "conversation.start",
+                             "feedback.submit"].includes(item.operation))
+          .map((item) => ({ operation: item.operation,
+                            revision: item.expected_revision,
+                            requestId: item.request_id })),
+      });
+    }
+
+    run().then(() => finish()).catch((error) => finish(error));
+  </script>
+</body>
+</html>
