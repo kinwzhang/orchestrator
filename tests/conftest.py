@@ -274,6 +274,36 @@ def gateway_v1_feedback_cases(gateway_v1_cases):
             for role, case_id in GATEWAY_FEEDBACK_CASES.items()}
 
 
+GATEWAY_AUTHORITY_CASES = {
+    "post_start": "conversation_start_success",
+    "feedback_reload": "feedback_get_success",
+    "status": "status_get_success",
+    "legacy_null_revision": "status_get_legacy_null_revision",
+    "replay": "feedback_save_replay",
+}
+
+
+@pytest.fixture(scope="session")
+def gateway_v1_authority_cases(gateway_v1_cases):
+    """Immutable {role: golden case} authoritative run-revision examples.
+
+    Roles are ``post_start`` (a successful conversation start reports the
+    post-effect revision, not the pre-start token it was given), ``feedback_reload``
+    (a coherent feedback read reports the authority of the same run observation),
+    ``status`` (a read-only status observation carrying authority),
+    ``legacy_null_revision`` (an older successful read with no revision, readable
+    but unable to supply mutation authority) and ``replay`` (a persisted replay
+    that keeps its original revision and marks itself as replayed). Consumers must
+    not treat a legacy null observation or a replay as refreshed authority.
+    """
+    missing = [case_id for case_id in GATEWAY_AUTHORITY_CASES.values()
+               if case_id not in gateway_v1_cases]
+    if missing:  # pragma: no cover - fixture corruption
+        raise AssertionError(f"Missing gateway authority cases: {missing}")
+    return {role: gateway_v1_cases[case_id]
+            for role, case_id in GATEWAY_AUTHORITY_CASES.items()}
+
+
 @dataclass(frozen=True)
 class FakeCliHandle:
     """A protocol-exact fake gateway child invocation and its durable files."""

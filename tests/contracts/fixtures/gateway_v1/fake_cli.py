@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[4] / "src"))
 
 from orch.contracts import (
+    MUTATING_OPERATIONS,
     ContractError,
     GatewayError,
     GatewayResponse,
@@ -53,6 +54,16 @@ def write_json(path: Path, value: object) -> None:
 def canonical_hash(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
                                      ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def run_counter(token: object) -> tuple[str, int] | None:
+    """Split an existing run-authority token into its run identity and counter."""
+    if not isinstance(token, str):
+        return None
+    parts = token.rsplit(":", 2)
+    if len(parts) != 3 or parts[0] != "run" or not parts[1] or not parts[2].isdigit():
+        return None
+    return parts[1], int(parts[2])
 
 
 def typed_error(category: str, code: str, message: str, request_id: str) -> GatewayError:
@@ -200,6 +211,14 @@ def main(argv: list[str]) -> int:
         result["request_id"] = request.request_id
         result["run_id"] = request.run_id
         if result.get("error") is None:
+            reported = run_counter(result.get("revision"))
+            current = run_counter(state.get("run"))
+            if (request.operation in MUTATING_OPERATIONS
+                    and reported is not None and current is not None
+                    and reported[0] == current[0] and reported[1] >= current[1]):
+                # A successful run mutation adopts the reported authority, and an
+                # older reported token never rolls the fixture's state back.
+                state["run"] = result["revision"]
             receipts[request.request_id] = {"hash": digest, "response": result}
             write_json(state_path, state)
             return emit(result, 0)

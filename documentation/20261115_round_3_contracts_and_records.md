@@ -166,6 +166,46 @@ work can be tested deterministically and the real command can later be checked
 against the same examples. The fake does not replace an end-to-end test of the real
 combined system.
 
+## Authoritative run revision
+
+A successful run-scoped response now reports the run authority that exists after the
+operation, using the revision field that was already part of the shared envelope.
+There is no second authority token and no change to any operation result shape. The
+run revision stays distinct from the feedback document hash, the context-local saved
+answer version and the request, conversation or delivery identity; agreement in one
+of those values never stands in for agreement in another.
+
+Conversation startup is the clear example. Starting a conversation changes durable
+run state, so its successful response carries the post-start revision, not the
+pre-start revision the caller sent. The next dependent save or send must use the
+returned authority. An operation that succeeds without advancing state still reports
+the current observed run authority rather than an empty value. Checklist, answer and
+notification mutations follow the same rule, and settings keep their configuration
+revision while development creation keeps its registry revision.
+
+Reads remain read-only and still send no expected revision, but a status observation
+and a feedback read report the authority of the same coherent observation that
+produced their result. A response must not combine a freshly read revision with an
+older gate, hash or saved version as though those had been observed together.
+Older successful observations that carry no revision stay readable; they mean
+unknown authority, not authority zero, and they cannot authorize the next mutation.
+A caller in that position must explicitly read current status or feedback before
+enabling the next dependent action, or show that recovery is unavailable. It must
+never guess or reuse an older token.
+
+Persisted replays also stay historical. A replayed response describes the original
+operation and keeps its original revision and delivery result; it is not a fresh
+authority read and must not move the interface backwards. Errors never grant
+authority either. The generated golden examples cover post-start authority, a
+coherent feedback read, a status observation, a legacy null-revision success and a
+replayed save, and the fake command adopts the authority a successful mutation
+reports without ever rolling back to an older token.
+
+These are shared language and fixture guarantees only. Writing the durable revision
+in the production handlers, adopting it in the browser before Send, ordering
+asynchronous observations and recovering from a genuine conflict remain the
+workflow and interface workstreams' work and are not claimed here.
+
 ## Timeline graph language
 
 The status snapshot describes the workflow timeline as a graph, not as a flat
@@ -381,16 +421,17 @@ The browser interface, conversation broker, workflow authority, archival executi
 and cleanup execution are separate workstreams. This guide does not claim they are
 implemented or accepted here. Human testing feedback for the round-three
 candidates, including the cycle-four reopen, the cycle-five connector and
-NOTIFY-gate findings, the cycle-six connector-detour retest and the later
-external-edit recovery failure, has been recorded verbatim in the designated
-product record; every overall result was not passed. The cycle-four status-panel
-screenshot, the earlier timeline reference, the two cycle-five screenshots and the
-cycle-six connector screenshot are retained externally because this workstream's
-exact write scope does not include a product image asset; no relative product image
-is claimed. Human acceptance remains pending and is not claimed here. The connector
-routing, current-gate projection, feedback editor and save/send delivery, compact
-status rows, overflow growth allowed by Q036, timeline spine, plan action placement
-and output viewer are other workstreams' visible behavior, not this guide's
-delivery. Native Windows execution was not available in this environment, so no
-Windows verification is claimed. Native desktop file-picker and browser behavior
-remain host-level acceptance evidence for a later stage.
+NOTIFY-gate findings, the cycle-six connector-detour retest, the later
+external-edit recovery failure and the cycle-seven revision failures, has been
+recorded verbatim in the designated product record; every overall result was not
+passed. The cycle-four status-panel screenshot, the earlier timeline reference, the
+two cycle-five screenshots and the cycle-six connector screenshot are retained
+externally because this workstream's exact write scope does not include a product
+image asset; no relative product image is claimed. Human acceptance remains pending
+and is not claimed here. The connector routing, current-gate projection, feedback
+editor and save/send delivery, compact status rows, overflow growth allowed by Q036,
+timeline spine, plan action placement and output viewer are other workstreams'
+visible behavior, not this guide's delivery. Native Windows execution was not
+available in this environment, so no Windows verification is claimed. Native
+desktop file-picker and browser behavior remain host-level acceptance evidence for
+a later stage.
