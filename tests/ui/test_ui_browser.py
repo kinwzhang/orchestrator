@@ -1103,7 +1103,7 @@ def test_review_merge_routing_is_direct_and_locally_traceable(
         "aligned upstream to REVIEW takes one direct segment",
         "clear aligned neighbor ports take one straight downward segment",
         "local offsets route in-gap with at most two bends",
-        "REVIEW forks to both reviewers with local in-gap routes",
+        "REVIEW forks to both reviewers without detours",
         "two reviewer inputs reach MERGE on distinct arrival arrows",
         "MERGE inputs stay short and locally traceable",
         "MERGE to NOTIFY avoids a left gutter U-turn",
@@ -1356,3 +1356,47 @@ def test_reported_cycle_seven_graph_has_no_left_detour_or_false_join(
     log = ui_server.request_log()
     assert not [item for item in log if item["operation"] == "workflow.action"]
 
+
+
+def test_retained_production_history_does_not_reserve_unused_gutters(
+        ui_server, tmp_path, monkeypatch, gateway_v1_graph_cases):
+    from orch.contracts import RunState
+    try:
+        from orch.reporting import gateway_nodes
+    except ImportError:
+        pytest.skip(
+            "W04-owned production-history projection is not present in this "
+            "worker checkout; the integrated candidate exercises this scenario")
+
+    history = json.loads((Path(__file__).parent / "fixtures"
+                          / "retained_timeline_history.json").read_text())
+    nodes = gateway_nodes(RunState(**history["state"]), history["events"])
+    result = _plain(gateway_v1_graph_cases["fork_join"]["response"]["result"])
+    result["nodes"] = [node.model_dump(mode="json") for node in nodes]
+    # Use the evidenced final NOTIFY rather than assuming an ordinal forever.
+    result["current_node_id"] = next(node.id for node in reversed(nodes)
+                                     if node.kind == "stage" and node.stage == "NOTIFY")
+    status_file = write_status(tmp_path, "retained-production-history", result)
+    payload = run_scenario(ui_server, "routing_retained_history", tmp_path,
+                           monkeypatch, status_file=status_file)
+    assert payload["pass"]
+    names = {item["name"] for item in payload["results"] if item["ok"]}
+    for expected in (
+        "retained history has every original node",
+        "main spine does not reserve gutters for every historical edge",
+        "both current reviewers follow their actual stage row",
+        "current reviewer joins locally instead of across old history",
+        "cross-cycle worker input stays traceable in its necessary gutter",
+        "MERGE join keeps distinct arrival arrows for both reviewers",
+        "CHECK join keeps all four recorded predecessors",
+        "CHECK join keeps four distinct arrival arrows",
+        "CHECK join horizontals never share a track",
+        "CHECK arrivals never cut across a peer arrival stub",
+        "CHECK join members never cross each other",
+        "selecting the repaired reviewer keeps the route policy",
+        "refresh preserves the repaired route policy",
+        "narrow layout keeps every retained node",
+        "narrow resize keeps the repaired route policy",
+        "wide resize restores the repaired route policy",
+    ):
+        assert expected in names
