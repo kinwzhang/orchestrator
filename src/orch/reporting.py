@@ -705,7 +705,8 @@ def gateway_nodes(state: RunState, events: list[dict]) -> list:
             "visit_id": f"attempt-{attempt_id}",
             "parent_id": active["id"] if active is not None else None,
             "stage": event.get("role") or logical,
-            "kind": "retry" if prior is not None else "attempt",
+            "kind": ("retry" if prior is not None and active is not None
+                     and prior["parent_id"] == active["id"] else "attempt"),
             "state": node_state,
             "started_at": _event_time(event),
             "completed_at": _completed_at(events, attempt_id),
@@ -717,8 +718,11 @@ def gateway_nodes(state: RunState, events: list[dict]) -> list:
         }
         if prior is None:
             attempt["predecessor_ids"] = ([active["id"]] if active is not None else [])
-        elif (prior["state"] in {"failed", "interrupted"}
-              or prior["parent_id"] == attempt["parent_id"]):
+        elif active is not None and prior["parent_id"] == active["id"]:
+            # Retry history is causal within one stage visit. A reopened visit
+            # has its own prerequisites even when an earlier attempt was left
+            # interrupted: using that old attempt alone bypasses the new stage
+            # and pulls a later reviewer above its contemporaneous peers.
             attempt["predecessor_ids"] = [prior["id"]]
         else:
             attempt["predecessor_ids"] = ([active["id"]] if active is not None else [])

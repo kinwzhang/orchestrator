@@ -482,8 +482,45 @@ unchanged lifecycle confirms the outcome. Separate real-HTTP journeys cover a
 competing writer, an explicit recovery save without a stale loop, replay of an
 original request, and the other conversation and answer actions. These checks do
 not prove real model replies, native desktop appearance, Windows behaviour or
-human acceptance. The reported timeline routing failure remains a separate failed
-human retest and is not established by this gateway evidence; the operator must
-retest routing, first Send, later Save and conflict recovery from a freshly served
+human acceptance. The reported timeline routing failure described here was a
+separate failed human retest and is not established by this gateway evidence; the
+round-nine section below records the later bounded adoption of that repair.
+
+## Round nine: adopted timeline repair and evidence limits
+
+The reviewed manual timeline repair is adopted into normal delivery as a bounded
+change of the workflow projection and its retained-history regression together with
+the interface workstream's five browser paths. The combined result preserves the
+recorded history rather than redrawing it: a same-stage-visit retry still follows the
+preceding turn, a cross-visit continuation follows its own current stage visit even
+when an older attempt was interrupted, and earlier attempt and interruption evidence
+stays present. Route layout uses ordinary gaps before reserving gutters, forks turn in
+order, and shared arrival gaps are ordered so join members keep separate tracks and
+arrows. Text on timeline cards stays selectable through pointer release and background
+refresh, and ordinary activation still opens node details.
+
+Operator checks for this adopted change remain the documented fresh-process commands:
+
+```bash
+uv run pytest -q tests/workflow/test_timeline_retained_history.py tests/ui/test_ui_browser.py
+```
+
+Automated evidence runs the retained production-history scenario at ordinary and narrow
+widths in headless Chrome against the real loopback server. It checks the shared
+retained history, interruption history, straight aligned connections, short local
+routes, one narrow traceable gutter for a genuinely long worker input, separate fork
+and join ports, obstacle clearance and visible bridge crossings. The regression also
+keeps the negative evidence that reverting the shared-gap arrival ordering fails the
+join checks even though the ports remain distinct. The earlier Save, conversation
+startup, exact-version Send, later Save and conflict recovery journeys remain
+regression checks with their own dispositions.
+
+The recorded operator judgement that the manual patch looked good is retained as
+scoped historical evidence for that manual patch. It is not final acceptance of this
+normal-delivery candidate. Automated results come from native Fedora Linux with
+headless Chrome and stub agents; Windows, PowerShell and native desktop appearance are
+not verified, and no live or paid model call is made. The operator still reviews the
+immutable candidate after the integrated checks, independent review and audit, and may
+still need to confirm the single narrow gutter and text selection on a freshly served
 candidate.
 
