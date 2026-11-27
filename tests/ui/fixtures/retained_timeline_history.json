@@ -1,0 +1,2151 @@
+{
+  "provenance": "Sanitized stage/attempt journal metadata from round-three cycle-eight human test. Paths, messages, provider data, identities and outputs excluded. Preserve original event ordinals, timing and graph-shaping retry history.",
+  "state": {
+    "run_id": "timeline-history",
+    "slug": "timeline-history",
+    "phase": "AWAITING_TEST",
+    "stage": "NOTIFY",
+    "round": 8,
+    "started_at": "2026-11-16T00:57:30.340516+00:00"
+  },
+  "events": [
+    {
+      "id": 2,
+      "time": "2026-11-15T12:49:32.261099+00:00",
+      "kind": "dispatch_intent",
+      "agent": "planner",
+      "attempt": "planner-1-1",
+      "role": "planner"
+    },
+    {
+      "id": 5,
+      "time": "2026-11-16T00:56:47.695150+00:00",
+      "kind": "process_completed",
+      "agent": "planner",
+      "attempt": "planner-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 6,
+      "time": "2026-11-16T00:56:47.736893+00:00",
+      "kind": "planning_exited",
+      "agent": "planner",
+      "attempt": "planner-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 8,
+      "time": "2026-11-16T00:57:30.897890+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "WORK",
+      "cycle": 1
+    },
+    {
+      "id": 9,
+      "time": "2026-11-16T00:57:30.994237+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-1-1",
+      "role": "worker"
+    },
+    {
+      "id": 371,
+      "time": "2026-11-16T01:16:50.718906+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 372,
+      "time": "2026-11-16T01:16:51.338938+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 373,
+      "time": "2026-11-16T01:16:51.779100+00:00",
+      "kind": "worker_check_failed",
+      "agent": "w01"
+    },
+    {
+      "id": 374,
+      "time": "2026-11-16T01:16:52.540522+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-1-2",
+      "role": "worker"
+    },
+    {
+      "id": 511,
+      "time": "2026-11-16T01:23:35.289506+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-1-2",
+      "exit_code": 0
+    },
+    {
+      "id": 512,
+      "time": "2026-11-16T01:23:36.011610+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-1-2",
+      "exit_code": 0
+    },
+    {
+      "id": 518,
+      "time": "2026-11-16T01:24:12.422622+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w02",
+      "attempt": "w02-1-1",
+      "role": "worker"
+    },
+    {
+      "id": 519,
+      "time": "2026-11-16T01:24:13.429325+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-1-1",
+      "role": "worker"
+    },
+    {
+      "id": 865,
+      "time": "2026-11-16T01:45:09.672146+00:00",
+      "kind": "process_completed",
+      "agent": "w02",
+      "attempt": "w02-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 866,
+      "time": "2026-11-16T01:45:11.002432+00:00",
+      "kind": "agent_completed",
+      "agent": "w02",
+      "attempt": "w02-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 867,
+      "time": "2026-11-16T01:45:12.313516+00:00",
+      "kind": "worker_check_failed",
+      "agent": "w02"
+    },
+    {
+      "id": 868,
+      "time": "2026-11-16T01:45:14.430793+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w02",
+      "attempt": "w02-1-2",
+      "role": "worker"
+    },
+    {
+      "id": 921,
+      "time": "2026-11-16T01:47:55.362618+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 922,
+      "time": "2026-11-16T01:47:56.806686+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 923,
+      "time": "2026-11-16T01:47:57.833495+00:00",
+      "kind": "worker_check_failed",
+      "agent": "w03"
+    },
+    {
+      "id": 924,
+      "time": "2026-11-16T01:47:59.517902+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-1-2",
+      "role": "worker"
+    },
+    {
+      "id": 1023,
+      "time": "2026-11-16T01:52:55.784003+00:00",
+      "kind": "process_completed",
+      "agent": "w02",
+      "attempt": "w02-1-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1024,
+      "time": "2026-11-16T01:52:58.359699+00:00",
+      "kind": "agent_completed",
+      "agent": "w02",
+      "attempt": "w02-1-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1044,
+      "time": "2026-11-16T01:54:20.380898+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-1-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1045,
+      "time": "2026-11-16T01:54:22.011863+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-1-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1051,
+      "time": "2026-11-16T01:55:24.805762+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w04",
+      "attempt": "w04-1-1",
+      "role": "worker"
+    },
+    {
+      "id": 1301,
+      "time": "2026-11-16T02:22:53.788429+00:00",
+      "kind": "process_completed",
+      "agent": "w04",
+      "attempt": "w04-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 1302,
+      "time": "2026-11-16T02:22:55.687173+00:00",
+      "kind": "agent_completed",
+      "agent": "w04",
+      "attempt": "w04-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 1303,
+      "time": "2026-11-16T02:22:57.005389+00:00",
+      "kind": "worker_check_failed",
+      "agent": "w04"
+    },
+    {
+      "id": 1304,
+      "time": "2026-11-16T02:22:59.295264+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w04",
+      "attempt": "w04-1-2",
+      "role": "worker"
+    },
+    {
+      "id": 1596,
+      "time": "2026-11-16T02:47:05.424574+00:00",
+      "kind": "process_completed",
+      "agent": "w04",
+      "attempt": "w04-1-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1597,
+      "time": "2026-11-16T02:47:08.060216+00:00",
+      "kind": "agent_completed",
+      "agent": "w04",
+      "attempt": "w04-1-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1603,
+      "time": "2026-11-16T02:48:17.979068+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "CHECK",
+      "cycle": 1
+    },
+    {
+      "id": 1606,
+      "time": "2026-11-16T02:49:29.096681+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "REVIEW",
+      "cycle": 1
+    },
+    {
+      "id": 1607,
+      "time": "2026-11-16T02:49:32.165188+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-code",
+      "attempt": "review-code-1-1",
+      "role": "code_reviewer"
+    },
+    {
+      "id": 1608,
+      "time": "2026-11-16T02:49:34.353424+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-docs",
+      "attempt": "review-docs-1-1",
+      "role": "docs_reviewer"
+    },
+    {
+      "id": 1620,
+      "time": "2026-11-16T02:51:17.759365+00:00",
+      "kind": "process_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 1621,
+      "time": "2026-11-16T02:51:21.376648+00:00",
+      "kind": "agent_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 1626,
+      "time": "2026-11-16T02:51:33.914305+00:00",
+      "kind": "review_role_completed",
+      "role": "docs",
+      "attempt_id": "review-docs-1-1"
+    },
+    {
+      "id": 1636,
+      "time": "2026-11-16T02:53:30.952809+00:00",
+      "kind": "process_completed",
+      "agent": "review-code",
+      "attempt": "review-code-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 1637,
+      "time": "2026-11-16T02:53:34.216994+00:00",
+      "kind": "agent_completed",
+      "agent": "review-code",
+      "attempt": "review-code-1-1",
+      "exit_code": 0
+    },
+    {
+      "id": 1646,
+      "time": "2026-11-16T02:53:52.694738+00:00",
+      "kind": "review_role_completed",
+      "role": "code",
+      "attempt_id": "review-code-1-1"
+    },
+    {
+      "id": 1648,
+      "time": "2026-11-16T02:53:55.925987+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "WORK",
+      "cycle": 2
+    },
+    {
+      "id": 1649,
+      "time": "2026-11-16T02:53:59.110712+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w04",
+      "attempt": "w04-2-3",
+      "role": "worker"
+    },
+    {
+      "id": 1732,
+      "time": "2026-11-16T03:01:27.132628+00:00",
+      "kind": "process_completed",
+      "agent": "w04",
+      "attempt": "w04-2-3",
+      "exit_code": 0
+    },
+    {
+      "id": 1733,
+      "time": "2026-11-16T03:01:29.849521+00:00",
+      "kind": "agent_completed",
+      "agent": "w04",
+      "attempt": "w04-2-3",
+      "exit_code": 0
+    },
+    {
+      "id": 1738,
+      "time": "2026-11-16T03:02:40.453672+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "CHECK",
+      "cycle": 2
+    },
+    {
+      "id": 1741,
+      "time": "2026-11-16T03:03:54.878820+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "REVIEW",
+      "cycle": 2
+    },
+    {
+      "id": 1742,
+      "time": "2026-11-16T03:03:57.698237+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-code",
+      "attempt": "review-code-2-2",
+      "role": "code_reviewer"
+    },
+    {
+      "id": 1743,
+      "time": "2026-11-16T03:04:00.213030+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-docs",
+      "attempt": "review-docs-2-2",
+      "role": "docs_reviewer"
+    },
+    {
+      "id": 1755,
+      "time": "2026-11-16T03:05:38.933736+00:00",
+      "kind": "process_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-2-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1756,
+      "time": "2026-11-16T03:05:42.007726+00:00",
+      "kind": "agent_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-2-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1761,
+      "time": "2026-11-16T03:05:53.278378+00:00",
+      "kind": "review_role_completed",
+      "role": "docs",
+      "attempt_id": "review-docs-2-2"
+    },
+    {
+      "id": 1762,
+      "time": "2026-11-16T03:05:58.136200+00:00",
+      "kind": "process_completed",
+      "agent": "review-code",
+      "attempt": "review-code-2-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1763,
+      "time": "2026-11-16T03:06:01.180755+00:00",
+      "kind": "agent_completed",
+      "agent": "review-code",
+      "attempt": "review-code-2-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1772,
+      "time": "2026-11-16T03:06:21.659184+00:00",
+      "kind": "review_role_completed",
+      "role": "code",
+      "attempt_id": "review-code-2-2"
+    },
+    {
+      "id": 1774,
+      "time": "2026-11-16T03:06:25.550261+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "MERGE",
+      "cycle": 2
+    },
+    {
+      "id": 1775,
+      "time": "2026-11-16T03:06:27.826040+00:00",
+      "kind": "transition",
+      "phase": "ESCALATED",
+      "stage": "MERGE",
+      "cycle": 2
+    },
+    {
+      "id": 1776,
+      "time": "2026-11-16T03:06:29.173604+00:00",
+      "kind": "escalated"
+    },
+    {
+      "id": 1779,
+      "time": "2026-11-16T04:06:22.562327+00:00",
+      "kind": "interrupted_job_reconciled",
+      "agent": "review-code",
+      "attempt": "review-code-2-2"
+    },
+    {
+      "id": 1780,
+      "time": "2026-11-16T04:06:24.780772+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "NOTIFY",
+      "cycle": 2
+    },
+    {
+      "id": 1782,
+      "time": "2026-11-16T04:06:27.761380+00:00",
+      "kind": "transition",
+      "phase": "AWAITING_TEST",
+      "stage": "NOTIFY",
+      "cycle": 2
+    },
+    {
+      "id": 1785,
+      "time": "2026-11-16T08:38:22.728152+00:00",
+      "kind": "dispatch_intent",
+      "agent": "planner",
+      "attempt": "planner-3-2",
+      "role": "planner"
+    },
+    {
+      "id": 1788,
+      "time": "2026-11-16T09:21:16.869199+00:00",
+      "kind": "process_completed",
+      "agent": "planner",
+      "attempt": "planner-3-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1789,
+      "time": "2026-11-16T09:21:19.469758+00:00",
+      "kind": "planning_exited",
+      "agent": "planner",
+      "attempt": "planner-3-2",
+      "exit_code": 0
+    },
+    {
+      "id": 1791,
+      "time": "2026-11-16T09:32:32.559073+00:00",
+      "kind": "transition",
+      "phase": "ESCALATED",
+      "stage": "WORK",
+      "cycle": 3
+    },
+    {
+      "id": 1792,
+      "time": "2026-11-16T09:32:33.774221+00:00",
+      "kind": "escalated"
+    },
+    {
+      "id": 1795,
+      "time": "2026-11-16T10:07:49.322287+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-3-3",
+      "role": "worker"
+    },
+    {
+      "id": 1881,
+      "time": "2026-11-16T10:19:11.160586+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-3-3",
+      "exit_code": 0
+    },
+    {
+      "id": 1882,
+      "time": "2026-11-16T10:19:13.813637+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-3-3",
+      "exit_code": 0
+    },
+    {
+      "id": 1883,
+      "time": "2026-11-16T10:19:15.739957+00:00",
+      "kind": "worker_check_failed",
+      "agent": "w01"
+    },
+    {
+      "id": 1884,
+      "time": "2026-11-16T10:19:18.876287+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-3-4",
+      "role": "worker"
+    },
+    {
+      "id": 1888,
+      "time": "2026-11-16T10:21:00.526680+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-3-4",
+      "exit_code": 1
+    },
+    {
+      "id": 1889,
+      "time": "2026-11-16T10:21:03.051086+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-3-4",
+      "exit_code": 1
+    },
+    {
+      "id": 1891,
+      "time": "2026-11-16T10:21:06.422542+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-3-5",
+      "role": "worker"
+    },
+    {
+      "id": 1895,
+      "time": "2026-11-16T10:22:48.665325+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-3-5",
+      "exit_code": 1
+    },
+    {
+      "id": 1896,
+      "time": "2026-11-16T10:22:51.310455+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-3-5",
+      "exit_code": 1
+    },
+    {
+      "id": 1898,
+      "time": "2026-11-16T10:22:54.926596+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-3-6",
+      "role": "worker"
+    },
+    {
+      "id": 1902,
+      "time": "2026-11-16T10:23:33.945488+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-3-6",
+      "exit_code": 1
+    },
+    {
+      "id": 1903,
+      "time": "2026-11-16T10:23:36.730871+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-3-6",
+      "exit_code": 1
+    },
+    {
+      "id": 1904,
+      "time": "2026-11-16T10:23:38.808772+00:00",
+      "kind": "transition",
+      "phase": "ESCALATED",
+      "stage": "WORK",
+      "cycle": 3
+    },
+    {
+      "id": 1905,
+      "time": "2026-11-16T10:23:40.002264+00:00",
+      "kind": "escalated"
+    },
+    {
+      "id": 1909,
+      "time": "2026-11-16T11:25:09.307348+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-3-7",
+      "role": "worker"
+    },
+    {
+      "id": 1913,
+      "time": "2026-11-16T11:26:45.564259+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-3-7",
+      "exit_code": 1
+    },
+    {
+      "id": 1914,
+      "time": "2026-11-16T11:26:48.019296+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-3-7",
+      "exit_code": 1
+    },
+    {
+      "id": 1915,
+      "time": "2026-11-16T11:26:49.705921+00:00",
+      "kind": "transition",
+      "phase": "ESCALATED",
+      "stage": "WORK",
+      "cycle": 3
+    },
+    {
+      "id": 1916,
+      "time": "2026-11-16T11:26:50.813964+00:00",
+      "kind": "escalated"
+    },
+    {
+      "id": 1920,
+      "time": "2026-11-16T11:33:17.251172+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-3-8",
+      "role": "worker"
+    },
+    {
+      "id": 1961,
+      "time": "2026-11-16T11:36:46.118906+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-3-8",
+      "exit_code": 0
+    },
+    {
+      "id": 1962,
+      "time": "2026-11-16T11:36:48.792431+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-3-8",
+      "exit_code": 0
+    },
+    {
+      "id": 1967,
+      "time": "2026-11-16T11:37:39.247510+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w02",
+      "attempt": "w02-3-3",
+      "role": "worker"
+    },
+    {
+      "id": 1968,
+      "time": "2026-11-16T11:37:42.892946+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-3-3",
+      "role": "worker"
+    },
+    {
+      "id": 2003,
+      "time": "2026-11-16T11:41:35.489477+00:00",
+      "kind": "process_completed",
+      "agent": "w02",
+      "attempt": "w02-3-3",
+      "exit_code": 0
+    },
+    {
+      "id": 2004,
+      "time": "2026-11-16T11:41:38.275156+00:00",
+      "kind": "agent_completed",
+      "agent": "w02",
+      "attempt": "w02-3-3",
+      "exit_code": 0
+    },
+    {
+      "id": 2155,
+      "time": "2026-11-16T12:45:18.166163+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-3-3",
+      "exit_code": 0
+    },
+    {
+      "id": 2156,
+      "time": "2026-11-16T12:45:21.313622+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-3-3",
+      "exit_code": 0
+    },
+    {
+      "id": 2161,
+      "time": "2026-11-16T12:46:39.804086+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w04",
+      "attempt": "w04-3-4",
+      "role": "worker"
+    },
+    {
+      "id": 2358,
+      "time": "2026-11-16T13:16:01.115358+00:00",
+      "kind": "process_completed",
+      "agent": "w04",
+      "attempt": "w04-3-4",
+      "exit_code": 0
+    },
+    {
+      "id": 2359,
+      "time": "2026-11-16T13:16:04.684787+00:00",
+      "kind": "agent_completed",
+      "agent": "w04",
+      "attempt": "w04-3-4",
+      "exit_code": 0
+    },
+    {
+      "id": 2364,
+      "time": "2026-11-16T13:18:23.780794+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "CHECK",
+      "cycle": 3
+    },
+    {
+      "id": 2367,
+      "time": "2026-11-16T13:20:08.158070+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "REVIEW",
+      "cycle": 3
+    },
+    {
+      "id": 2368,
+      "time": "2026-11-16T13:20:13.438794+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-code",
+      "attempt": "review-code-3-3",
+      "role": "code_reviewer"
+    },
+    {
+      "id": 2369,
+      "time": "2026-11-16T13:20:16.832719+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-docs",
+      "attempt": "review-docs-3-3",
+      "role": "docs_reviewer"
+    },
+    {
+      "id": 2381,
+      "time": "2026-11-16T13:22:37.765020+00:00",
+      "kind": "process_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-3-3",
+      "exit_code": 0
+    },
+    {
+      "id": 2382,
+      "time": "2026-11-16T13:22:43.765397+00:00",
+      "kind": "agent_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-3-3",
+      "exit_code": 0
+    },
+    {
+      "id": 2387,
+      "time": "2026-11-16T13:23:11.406253+00:00",
+      "kind": "review_role_completed",
+      "role": "docs",
+      "attempt_id": "review-docs-3-3"
+    },
+    {
+      "id": 2400,
+      "time": "2026-11-16T13:26:25.900473+00:00",
+      "kind": "process_completed",
+      "agent": "review-code",
+      "attempt": "review-code-3-3",
+      "exit_code": 0
+    },
+    {
+      "id": 2401,
+      "time": "2026-11-16T13:26:29.466028+00:00",
+      "kind": "agent_completed",
+      "agent": "review-code",
+      "attempt": "review-code-3-3",
+      "exit_code": 0
+    },
+    {
+      "id": 2406,
+      "time": "2026-11-16T13:26:43.046381+00:00",
+      "kind": "review_role_completed",
+      "role": "code",
+      "attempt_id": "review-code-3-3"
+    },
+    {
+      "id": 2408,
+      "time": "2026-11-16T13:26:47.988511+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "MERGE",
+      "cycle": 3
+    },
+    {
+      "id": 2409,
+      "time": "2026-11-16T13:26:50.756918+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "NOTIFY",
+      "cycle": 3
+    },
+    {
+      "id": 2413,
+      "time": "2026-11-16T13:27:02.192138+00:00",
+      "kind": "dispatch_intent",
+      "agent": "investigator",
+      "attempt": "investigator-3-1",
+      "role": "investigator"
+    },
+    {
+      "id": 2421,
+      "time": "2026-11-16T13:28:48.925628+00:00",
+      "kind": "process_completed",
+      "agent": "investigator",
+      "attempt": "investigator-3-1",
+      "exit_code": 0
+    },
+    {
+      "id": 2422,
+      "time": "2026-11-16T13:28:52.722754+00:00",
+      "kind": "agent_completed",
+      "agent": "investigator",
+      "attempt": "investigator-3-1",
+      "exit_code": 0
+    },
+    {
+      "id": 2425,
+      "time": "2026-11-16T13:28:59.928832+00:00",
+      "kind": "transition",
+      "phase": "AWAITING_TEST",
+      "stage": "NOTIFY",
+      "cycle": 3
+    },
+    {
+      "id": 2428,
+      "time": "2026-11-16T14:46:18.685032+00:00",
+      "kind": "dispatch_intent",
+      "agent": "planner",
+      "attempt": "planner-4-3",
+      "role": "planner"
+    },
+    {
+      "id": 2431,
+      "time": "2026-11-16T15:16:16.841521+00:00",
+      "kind": "process_completed",
+      "agent": "planner",
+      "attempt": "planner-4-3",
+      "exit_code": 0
+    },
+    {
+      "id": 2432,
+      "time": "2026-11-16T15:16:19.208085+00:00",
+      "kind": "planning_exited",
+      "agent": "planner",
+      "attempt": "planner-4-3",
+      "exit_code": 0
+    },
+    {
+      "id": 2434,
+      "time": "2026-11-16T15:16:52.536350+00:00",
+      "kind": "interrupted_job_reconciled",
+      "agent": "review-code",
+      "attempt": "review-code-3-3"
+    },
+    {
+      "id": 2435,
+      "time": "2026-11-16T15:16:57.651509+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-4-9",
+      "role": "worker"
+    },
+    {
+      "id": 2517,
+      "time": "2026-11-16T15:30:24.780229+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-4-9",
+      "exit_code": 0
+    },
+    {
+      "id": 2518,
+      "time": "2026-11-16T15:30:29.731655+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-4-9",
+      "exit_code": 0
+    },
+    {
+      "id": 2523,
+      "time": "2026-11-16T15:31:35.741942+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-4-4",
+      "role": "worker"
+    },
+    {
+      "id": 2668,
+      "time": "2026-11-16T16:12:32.575671+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-4-4",
+      "exit_code": 0
+    },
+    {
+      "id": 2669,
+      "time": "2026-11-16T16:12:38.231859+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-4-4",
+      "exit_code": 0
+    },
+    {
+      "id": 2674,
+      "time": "2026-11-16T16:14:25.848663+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w04",
+      "attempt": "w04-4-5",
+      "role": "worker"
+    },
+    {
+      "id": 2826,
+      "time": "2026-11-16T16:57:17.624913+00:00",
+      "kind": "process_completed",
+      "agent": "w04",
+      "attempt": "w04-4-5",
+      "exit_code": 0
+    },
+    {
+      "id": 2827,
+      "time": "2026-11-16T16:57:21.936485+00:00",
+      "kind": "agent_completed",
+      "agent": "w04",
+      "attempt": "w04-4-5",
+      "exit_code": 0
+    },
+    {
+      "id": 2832,
+      "time": "2026-11-16T16:59:08.582760+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "CHECK",
+      "cycle": 4
+    },
+    {
+      "id": 2835,
+      "time": "2026-11-17T01:23:49.392433+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "REVIEW",
+      "cycle": 4
+    },
+    {
+      "id": 2836,
+      "time": "2026-11-17T01:23:52.651129+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-code",
+      "attempt": "review-code-4-4",
+      "role": "code_reviewer"
+    },
+    {
+      "id": 2837,
+      "time": "2026-11-17T01:23:55.716105+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-docs",
+      "attempt": "review-docs-4-4",
+      "role": "docs_reviewer"
+    },
+    {
+      "id": 2850,
+      "time": "2026-11-17T01:25:49.837806+00:00",
+      "kind": "process_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-4-4",
+      "exit_code": 0
+    },
+    {
+      "id": 2851,
+      "time": "2026-11-17T01:25:54.164996+00:00",
+      "kind": "agent_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-4-4",
+      "exit_code": 0
+    },
+    {
+      "id": 2856,
+      "time": "2026-11-17T01:26:13.892802+00:00",
+      "kind": "review_role_completed",
+      "role": "docs",
+      "attempt_id": "review-docs-4-4"
+    },
+    {
+      "id": 2882,
+      "time": "2026-11-17T01:28:12.360729+00:00",
+      "kind": "process_completed",
+      "agent": "review-code",
+      "attempt": "review-code-4-4",
+      "exit_code": 0
+    },
+    {
+      "id": 2883,
+      "time": "2026-11-17T01:28:16.569440+00:00",
+      "kind": "agent_completed",
+      "agent": "review-code",
+      "attempt": "review-code-4-4",
+      "exit_code": 0
+    },
+    {
+      "id": 2888,
+      "time": "2026-11-17T01:28:32.022645+00:00",
+      "kind": "review_role_completed",
+      "role": "code",
+      "attempt_id": "review-code-4-4"
+    },
+    {
+      "id": 2890,
+      "time": "2026-11-17T01:28:38.038939+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "MERGE",
+      "cycle": 4
+    },
+    {
+      "id": 2891,
+      "time": "2026-11-17T01:28:41.435973+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "NOTIFY",
+      "cycle": 4
+    },
+    {
+      "id": 2892,
+      "time": "2026-11-17T01:28:45.875013+00:00",
+      "kind": "transition",
+      "phase": "ESCALATED",
+      "stage": "NOTIFY",
+      "cycle": 4
+    },
+    {
+      "id": 2893,
+      "time": "2026-11-17T01:28:48.398707+00:00",
+      "kind": "escalated"
+    },
+    {
+      "id": 2896,
+      "time": "2026-11-17T01:37:19.514310+00:00",
+      "kind": "interrupted_job_reconciled",
+      "agent": "review-code",
+      "attempt": "review-code-4-4"
+    },
+    {
+      "id": 2900,
+      "time": "2026-11-17T01:37:30.460641+00:00",
+      "kind": "dispatch_intent",
+      "agent": "investigator",
+      "attempt": "investigator-4-2",
+      "role": "investigator"
+    },
+    {
+      "id": 2907,
+      "time": "2026-11-17T01:38:30.217030+00:00",
+      "kind": "process_completed",
+      "agent": "investigator",
+      "attempt": "investigator-4-2",
+      "exit_code": 0
+    },
+    {
+      "id": 2908,
+      "time": "2026-11-17T01:38:34.378924+00:00",
+      "kind": "agent_completed",
+      "agent": "investigator",
+      "attempt": "investigator-4-2",
+      "exit_code": 0
+    },
+    {
+      "id": 2911,
+      "time": "2026-11-17T01:38:43.062826+00:00",
+      "kind": "transition",
+      "phase": "AWAITING_TEST",
+      "stage": "NOTIFY",
+      "cycle": 4
+    },
+    {
+      "id": 2914,
+      "time": "2026-11-17T03:19:15.178456+00:00",
+      "kind": "dispatch_intent",
+      "agent": "planner",
+      "attempt": "planner-5-4",
+      "role": "planner"
+    },
+    {
+      "id": 2917,
+      "time": "2026-11-17T03:19:24.423336+00:00",
+      "kind": "process_completed",
+      "agent": "planner",
+      "attempt": "planner-5-4",
+      "exit_code": 1
+    },
+    {
+      "id": 2918,
+      "time": "2026-11-17T03:19:27.076305+00:00",
+      "kind": "planning_exited",
+      "agent": "planner",
+      "attempt": "planner-5-4",
+      "exit_code": 1
+    },
+    {
+      "id": 2919,
+      "time": "2026-11-17T04:20:42.847905+00:00",
+      "kind": "dispatch_intent",
+      "agent": "planner",
+      "attempt": "planner-5-5",
+      "role": "planner"
+    },
+    {
+      "id": 2922,
+      "time": "2026-11-17T07:42:20.479386+00:00",
+      "kind": "process_completed",
+      "agent": "planner",
+      "attempt": "planner-5-5",
+      "exit_code": 0
+    },
+    {
+      "id": 2923,
+      "time": "2026-11-17T07:42:22.827215+00:00",
+      "kind": "planning_exited",
+      "agent": "planner",
+      "attempt": "planner-5-5",
+      "exit_code": 0
+    },
+    {
+      "id": 2926,
+      "time": "2026-11-17T07:43:10.624153+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-5-10",
+      "role": "worker"
+    },
+    {
+      "id": 2982,
+      "time": "2026-11-17T07:54:37.126320+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-5-10",
+      "exit_code": 0
+    },
+    {
+      "id": 2983,
+      "time": "2026-11-17T07:54:41.334472+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-5-10",
+      "exit_code": 0
+    },
+    {
+      "id": 2988,
+      "time": "2026-11-17T07:55:49.252484+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-5-5",
+      "role": "worker"
+    },
+    {
+      "id": 3066,
+      "time": "2026-11-17T08:41:04.725871+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-5-5",
+      "exit_code": 255
+    },
+    {
+      "id": 3067,
+      "time": "2026-11-17T08:41:09.769163+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-5-5",
+      "exit_code": 255
+    },
+    {
+      "id": 3069,
+      "time": "2026-11-17T08:41:16.987404+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-5-6",
+      "role": "worker"
+    },
+    {
+      "id": 3158,
+      "time": "2026-11-17T09:11:00.670471+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-5-6",
+      "exit_code": 0
+    },
+    {
+      "id": 3159,
+      "time": "2026-11-17T09:11:05.338593+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-5-6",
+      "exit_code": 0
+    },
+    {
+      "id": 3164,
+      "time": "2026-11-17T09:13:11.950396+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w04",
+      "attempt": "w04-5-6",
+      "role": "worker"
+    },
+    {
+      "id": 3260,
+      "time": "2026-11-17T09:33:11.923649+00:00",
+      "kind": "process_completed",
+      "agent": "w04",
+      "attempt": "w04-5-6",
+      "exit_code": 0
+    },
+    {
+      "id": 3261,
+      "time": "2026-11-17T09:33:20.958443+00:00",
+      "kind": "agent_completed",
+      "agent": "w04",
+      "attempt": "w04-5-6",
+      "exit_code": 0
+    },
+    {
+      "id": 3266,
+      "time": "2026-11-17T09:36:24.662545+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "CHECK",
+      "cycle": 5
+    },
+    {
+      "id": 3269,
+      "time": "2026-11-17T10:08:40.143537+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "REVIEW",
+      "cycle": 5
+    },
+    {
+      "id": 3270,
+      "time": "2026-11-17T10:08:45.308611+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-code",
+      "attempt": "review-code-5-5",
+      "role": "code_reviewer"
+    },
+    {
+      "id": 3272,
+      "time": "2026-11-17T10:08:52.475611+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-docs",
+      "attempt": "review-docs-5-5",
+      "role": "docs_reviewer"
+    },
+    {
+      "id": 3284,
+      "time": "2026-11-17T10:12:15.154337+00:00",
+      "kind": "process_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-5-5",
+      "exit_code": 0
+    },
+    {
+      "id": 3285,
+      "time": "2026-11-17T10:12:20.551604+00:00",
+      "kind": "agent_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-5-5",
+      "exit_code": 0
+    },
+    {
+      "id": 3290,
+      "time": "2026-11-17T10:12:41.025571+00:00",
+      "kind": "review_role_completed",
+      "role": "docs",
+      "attempt_id": "review-docs-5-5"
+    },
+    {
+      "id": 3291,
+      "time": "2026-11-17T10:12:42.971720+00:00",
+      "kind": "process_completed",
+      "agent": "review-code",
+      "attempt": "review-code-5-5",
+      "exit_code": 0
+    },
+    {
+      "id": 3292,
+      "time": "2026-11-17T10:12:48.533944+00:00",
+      "kind": "agent_completed",
+      "agent": "review-code",
+      "attempt": "review-code-5-5",
+      "exit_code": 0
+    },
+    {
+      "id": 3297,
+      "time": "2026-11-17T10:13:07.825431+00:00",
+      "kind": "review_role_completed",
+      "role": "code",
+      "attempt_id": "review-code-5-5"
+    },
+    {
+      "id": 3299,
+      "time": "2026-11-17T10:13:14.857720+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "MERGE",
+      "cycle": 5
+    },
+    {
+      "id": 3300,
+      "time": "2026-11-17T10:13:18.751702+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "NOTIFY",
+      "cycle": 5
+    },
+    {
+      "id": 3304,
+      "time": "2026-11-17T10:13:33.096739+00:00",
+      "kind": "dispatch_intent",
+      "agent": "investigator",
+      "attempt": "investigator-5-3",
+      "role": "investigator"
+    },
+    {
+      "id": 3309,
+      "time": "2026-11-17T10:14:23.040110+00:00",
+      "kind": "process_completed",
+      "agent": "investigator",
+      "attempt": "investigator-5-3",
+      "exit_code": 0
+    },
+    {
+      "id": 3310,
+      "time": "2026-11-17T10:14:28.516688+00:00",
+      "kind": "agent_completed",
+      "agent": "investigator",
+      "attempt": "investigator-5-3",
+      "exit_code": 0
+    },
+    {
+      "id": 3313,
+      "time": "2026-11-17T10:14:39.105654+00:00",
+      "kind": "transition",
+      "phase": "AWAITING_TEST",
+      "stage": "NOTIFY",
+      "cycle": 5
+    },
+    {
+      "id": 3316,
+      "time": "2026-11-17T11:42:21.218080+00:00",
+      "kind": "dispatch_intent",
+      "agent": "planner",
+      "attempt": "planner-6-6",
+      "role": "planner"
+    },
+    {
+      "id": 3319,
+      "time": "2026-11-17T12:11:48.480010+00:00",
+      "kind": "process_completed",
+      "agent": "planner",
+      "attempt": "planner-6-6",
+      "exit_code": 0
+    },
+    {
+      "id": 3320,
+      "time": "2026-11-17T12:11:53.278142+00:00",
+      "kind": "planning_exited",
+      "agent": "planner",
+      "attempt": "planner-6-6",
+      "exit_code": 0
+    },
+    {
+      "id": 3323,
+      "time": "2026-11-17T12:12:47.647060+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-6-11",
+      "role": "worker"
+    },
+    {
+      "id": 3332,
+      "time": "2026-11-17T12:30:17.374853+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-6-11",
+      "exit_code": 0
+    },
+    {
+      "id": 3333,
+      "time": "2026-11-17T12:30:26.740045+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-6-11",
+      "exit_code": 0
+    },
+    {
+      "id": 3338,
+      "time": "2026-11-17T12:32:23.200051+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-6-7",
+      "role": "worker"
+    },
+    {
+      "id": 3501,
+      "time": "2026-11-17T13:16:13.133507+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-6-7",
+      "exit_code": 0
+    },
+    {
+      "id": 3502,
+      "time": "2026-11-17T13:16:21.469879+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-6-7",
+      "exit_code": 0
+    },
+    {
+      "id": 3507,
+      "time": "2026-11-17T13:19:21.183943+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w04",
+      "attempt": "w04-6-7",
+      "role": "worker"
+    },
+    {
+      "id": 3619,
+      "time": "2026-11-17T13:51:12.445556+00:00",
+      "kind": "process_completed",
+      "agent": "w04",
+      "attempt": "w04-6-7",
+      "exit_code": 0
+    },
+    {
+      "id": 3620,
+      "time": "2026-11-17T13:51:18.635356+00:00",
+      "kind": "agent_completed",
+      "agent": "w04",
+      "attempt": "w04-6-7",
+      "exit_code": 0
+    },
+    {
+      "id": 3625,
+      "time": "2026-11-17T13:54:29.684842+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "CHECK",
+      "cycle": 6
+    },
+    {
+      "id": 3628,
+      "time": "2026-11-17T15:00:32.061939+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "REVIEW",
+      "cycle": 6
+    },
+    {
+      "id": 3629,
+      "time": "2026-11-17T15:00:55.266940+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-code",
+      "attempt": "review-code-6-6",
+      "role": "code_reviewer"
+    },
+    {
+      "id": 3631,
+      "time": "2026-11-17T15:01:26.979039+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-docs",
+      "attempt": "review-docs-6-6",
+      "role": "docs_reviewer"
+    },
+    {
+      "id": 3639,
+      "time": "2026-11-17T15:15:44.114023+00:00",
+      "kind": "process_completed",
+      "agent": "review-code",
+      "attempt": "review-code-6-6",
+      "exit_code": 0
+    },
+    {
+      "id": 3640,
+      "time": "2026-11-17T15:16:11.378232+00:00",
+      "kind": "agent_completed",
+      "agent": "review-code",
+      "attempt": "review-code-6-6",
+      "exit_code": 0
+    },
+    {
+      "id": 3645,
+      "time": "2026-11-17T15:17:59.490366+00:00",
+      "kind": "review_role_completed",
+      "role": "code",
+      "attempt_id": "review-code-6-6"
+    },
+    {
+      "id": 3646,
+      "time": "2026-11-17T15:18:10.856022+00:00",
+      "kind": "process_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-6-6",
+      "exit_code": 0
+    },
+    {
+      "id": 3647,
+      "time": "2026-11-17T15:18:39.605402+00:00",
+      "kind": "agent_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-6-6",
+      "exit_code": 0
+    },
+    {
+      "id": 3652,
+      "time": "2026-11-17T15:20:28.257962+00:00",
+      "kind": "review_role_completed",
+      "role": "docs",
+      "attempt_id": "review-docs-6-6"
+    },
+    {
+      "id": 3654,
+      "time": "2026-11-17T15:21:13.026981+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "MERGE",
+      "cycle": 6
+    },
+    {
+      "id": 3655,
+      "time": "2026-11-17T15:21:32.991157+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "NOTIFY",
+      "cycle": 6
+    },
+    {
+      "id": 3659,
+      "time": "2026-11-17T15:22:59.240319+00:00",
+      "kind": "dispatch_intent",
+      "agent": "investigator",
+      "attempt": "investigator-6-4",
+      "role": "investigator"
+    },
+    {
+      "id": 3663,
+      "time": "2026-11-17T15:26:46.277633+00:00",
+      "kind": "process_completed",
+      "agent": "investigator",
+      "attempt": "investigator-6-4",
+      "exit_code": 0
+    },
+    {
+      "id": 3664,
+      "time": "2026-11-17T15:27:14.110591+00:00",
+      "kind": "agent_completed",
+      "agent": "investigator",
+      "attempt": "investigator-6-4",
+      "exit_code": 0
+    },
+    {
+      "id": 3667,
+      "time": "2026-11-17T15:28:06.797538+00:00",
+      "kind": "transition",
+      "phase": "AWAITING_TEST",
+      "stage": "NOTIFY",
+      "cycle": 6
+    },
+    {
+      "id": 3671,
+      "time": "2026-11-17T15:49:50.957758+00:00",
+      "kind": "dispatch_intent",
+      "agent": "planner",
+      "attempt": "planner-7-7",
+      "role": "planner"
+    },
+    {
+      "id": 3674,
+      "time": "2026-11-17T15:59:33.535382+00:00",
+      "kind": "process_completed",
+      "agent": "planner",
+      "attempt": "planner-7-7",
+      "exit_code": 0
+    },
+    {
+      "id": 3675,
+      "time": "2026-11-17T15:59:36.829105+00:00",
+      "kind": "planning_exited",
+      "agent": "planner",
+      "attempt": "planner-7-7",
+      "exit_code": 0
+    },
+    {
+      "id": 3678,
+      "time": "2026-11-17T16:00:30.551254+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-7-12",
+      "role": "worker"
+    },
+    {
+      "id": 3742,
+      "time": "2026-11-17T16:13:43.086896+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-7-12",
+      "exit_code": 0
+    },
+    {
+      "id": 3743,
+      "time": "2026-11-17T16:13:48.764951+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-7-12",
+      "exit_code": 0
+    },
+    {
+      "id": 3748,
+      "time": "2026-11-17T16:15:07.741898+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-7-8",
+      "role": "worker"
+    },
+    {
+      "id": 3890,
+      "time": "2026-11-17T16:50:55.476084+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-7-8",
+      "exit_code": 0
+    },
+    {
+      "id": 3891,
+      "time": "2026-11-17T16:51:03.385289+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-7-8",
+      "exit_code": 0
+    },
+    {
+      "id": 3896,
+      "time": "2026-11-17T16:54:03.434353+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w04",
+      "attempt": "w04-7-8",
+      "role": "worker"
+    },
+    {
+      "id": 3996,
+      "time": "2026-11-17T17:27:28.161150+00:00",
+      "kind": "process_completed",
+      "agent": "w04",
+      "attempt": "w04-7-8",
+      "exit_code": 0
+    },
+    {
+      "id": 3997,
+      "time": "2026-11-17T17:27:34.769001+00:00",
+      "kind": "agent_completed",
+      "agent": "w04",
+      "attempt": "w04-7-8",
+      "exit_code": 0
+    },
+    {
+      "id": 4002,
+      "time": "2026-11-17T17:31:12.550895+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "CHECK",
+      "cycle": 7
+    },
+    {
+      "id": 4003,
+      "time": "2026-11-18T01:04:01.040844+00:00",
+      "kind": "transition",
+      "phase": "PAUSED",
+      "stage": "CHECK",
+      "cycle": 7
+    },
+    {
+      "id": 4004,
+      "time": "2026-11-18T01:04:04.236782+00:00",
+      "kind": "run_stopped",
+      "phase": "PAUSED"
+    },
+    {
+      "id": 4008,
+      "time": "2026-11-18T01:09:14.928922+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "REVIEW",
+      "cycle": 7
+    },
+    {
+      "id": 4009,
+      "time": "2026-11-18T01:09:19.744789+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-code",
+      "attempt": "review-code-7-7",
+      "role": "code_reviewer"
+    },
+    {
+      "id": 4011,
+      "time": "2026-11-18T01:09:26.236003+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-docs",
+      "attempt": "review-docs-7-7",
+      "role": "docs_reviewer"
+    },
+    {
+      "id": 4022,
+      "time": "2026-11-18T01:12:06.168135+00:00",
+      "kind": "process_completed",
+      "agent": "review-code",
+      "attempt": "review-code-7-7",
+      "exit_code": 0
+    },
+    {
+      "id": 4023,
+      "time": "2026-11-18T01:12:12.863590+00:00",
+      "kind": "agent_completed",
+      "agent": "review-code",
+      "attempt": "review-code-7-7",
+      "exit_code": 0
+    },
+    {
+      "id": 4028,
+      "time": "2026-11-18T01:12:35.011226+00:00",
+      "kind": "review_role_completed",
+      "role": "code",
+      "attempt_id": "review-code-7-7"
+    },
+    {
+      "id": 4029,
+      "time": "2026-11-18T01:12:51.304668+00:00",
+      "kind": "process_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-7-7",
+      "exit_code": 0
+    },
+    {
+      "id": 4030,
+      "time": "2026-11-18T01:12:58.422040+00:00",
+      "kind": "agent_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-7-7",
+      "exit_code": 0
+    },
+    {
+      "id": 4035,
+      "time": "2026-11-18T01:13:21.896657+00:00",
+      "kind": "review_role_completed",
+      "role": "docs",
+      "attempt_id": "review-docs-7-7"
+    },
+    {
+      "id": 4037,
+      "time": "2026-11-18T01:13:30.081735+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "MERGE",
+      "cycle": 7
+    },
+    {
+      "id": 4038,
+      "time": "2026-11-18T01:13:34.813501+00:00",
+      "kind": "transition",
+      "phase": "RUNNING",
+      "stage": "NOTIFY",
+      "cycle": 7
+    },
+    {
+      "id": 4042,
+      "time": "2026-11-18T01:13:52.357836+00:00",
+      "kind": "dispatch_intent",
+      "agent": "investigator",
+      "attempt": "investigator-7-5",
+      "role": "investigator"
+    },
+    {
+      "id": 4047,
+      "time": "2026-11-18T01:15:15.146445+00:00",
+      "kind": "process_completed",
+      "agent": "investigator",
+      "attempt": "investigator-7-5",
+      "exit_code": 0
+    },
+    {
+      "id": 4048,
+      "time": "2026-11-18T01:15:21.996211+00:00",
+      "kind": "agent_completed",
+      "agent": "investigator",
+      "attempt": "investigator-7-5",
+      "exit_code": 0
+    },
+    {
+      "id": 4051,
+      "time": "2026-11-18T01:15:35.716137+00:00",
+      "kind": "transition",
+      "phase": "AWAITING_TEST",
+      "stage": "NOTIFY",
+      "cycle": 7
+    },
+    {
+      "id": 4055,
+      "time": "2026-11-18T04:12:22.269282+00:00",
+      "kind": "dispatch_intent",
+      "agent": "planner",
+      "attempt": "planner-8-8",
+      "role": "planner"
+    },
+    {
+      "id": 4058,
+      "time": "2026-11-18T07:19:32.427194+00:00",
+      "kind": "process_completed",
+      "agent": "planner",
+      "attempt": "planner-8-8",
+      "exit_code": 0
+    },
+    {
+      "id": 4059,
+      "time": "2026-11-18T07:19:36.157716+00:00",
+      "kind": "planning_exited",
+      "agent": "planner",
+      "attempt": "planner-8-8",
+      "exit_code": 0
+    },
+    {
+      "id": 4062,
+      "time": "2026-11-18T07:24:03.964522+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w01",
+      "attempt": "w01-8-13",
+      "role": "worker"
+    },
+    {
+      "id": 4098,
+      "time": "2026-11-18T07:36:01.372399+00:00",
+      "kind": "process_completed",
+      "agent": "w01",
+      "attempt": "w01-8-13",
+      "exit_code": 0
+    },
+    {
+      "id": 4099,
+      "time": "2026-11-18T07:36:09.897894+00:00",
+      "kind": "agent_completed",
+      "agent": "w01",
+      "attempt": "w01-8-13",
+      "exit_code": 0
+    },
+    {
+      "id": 4104,
+      "time": "2026-11-18T07:37:58.996549+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-8-9",
+      "role": "worker"
+    },
+    {
+      "id": 4160,
+      "time": "2026-11-18T08:06:59.690959+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-8-9",
+      "exit_code": 1
+    },
+    {
+      "id": 4161,
+      "time": "2026-11-18T08:07:07.484472+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-8-9",
+      "exit_code": 1
+    },
+    {
+      "id": 4163,
+      "time": "2026-11-18T08:07:22.362358+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-8-10",
+      "role": "worker"
+    },
+    {
+      "id": 4167,
+      "time": "2026-11-18T08:08:09.053148+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-8-10",
+      "exit_code": 1
+    },
+    {
+      "id": 4168,
+      "time": "2026-11-18T08:08:20.222050+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-8-10",
+      "exit_code": 1
+    },
+    {
+      "id": 4170,
+      "time": "2026-11-18T08:08:35.055943+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w03",
+      "attempt": "w03-8-11",
+      "role": "worker"
+    },
+    {
+      "id": 4239,
+      "time": "2026-11-18T08:30:21.549576+00:00",
+      "kind": "process_completed",
+      "agent": "w03",
+      "attempt": "w03-8-11",
+      "exit_code": 0
+    },
+    {
+      "id": 4240,
+      "time": "2026-11-18T08:30:29.886243+00:00",
+      "kind": "agent_completed",
+      "agent": "w03",
+      "attempt": "w03-8-11",
+      "exit_code": 0
+    },
+    {
+      "id": 4245,
+      "time": "2026-11-18T08:33:46.648599+00:00",
+      "kind": "dispatch_intent",
+      "agent": "w04",
+      "attempt": "w04-8-9",
+      "role": "worker"
+    },
+    {
+      "id": 4353,
+      "time": "2026-11-18T09:04:01.411881+00:00",
+      "kind": "process_completed",
+      "agent": "w04",
+      "attempt": "w04-8-9",
+      "exit_code": 0
+    },
+    {
+      "id": 4354,
+      "time": "2026-11-18T09:04:14.247167+00:00",
+      "kind": "agent_completed",
+      "agent": "w04",
+      "attempt": "w04-8-9",
+      "exit_code": 0
+    },
+    {
+      "id": 4359,
+      "time": "2026-11-18T09:09:15.303755+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "CHECK",
+      "cycle": 8
+    },
+    {
+      "id": 4362,
+      "time": "2026-11-18T10:18:54.424037+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "REVIEW",
+      "cycle": 8
+    },
+    {
+      "id": 4363,
+      "time": "2026-11-18T10:19:01.678000+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-code",
+      "attempt": "review-code-8-8",
+      "role": "code_reviewer"
+    },
+    {
+      "id": 4365,
+      "time": "2026-11-18T10:19:10.752529+00:00",
+      "kind": "dispatch_intent",
+      "agent": "review-docs",
+      "attempt": "review-docs-8-8",
+      "role": "docs_reviewer"
+    },
+    {
+      "id": 4375,
+      "time": "2026-11-18T10:23:18.233244+00:00",
+      "kind": "process_completed",
+      "agent": "review-code",
+      "attempt": "review-code-8-8",
+      "exit_code": 0
+    },
+    {
+      "id": 4376,
+      "time": "2026-11-18T10:23:26.984428+00:00",
+      "kind": "agent_completed",
+      "agent": "review-code",
+      "attempt": "review-code-8-8",
+      "exit_code": 0
+    },
+    {
+      "id": 4381,
+      "time": "2026-11-18T10:23:58.484037+00:00",
+      "kind": "review_role_completed",
+      "role": "code",
+      "attempt_id": "review-code-8-8"
+    },
+    {
+      "id": 4382,
+      "time": "2026-11-18T10:24:01.737852+00:00",
+      "kind": "process_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-8-8",
+      "exit_code": 0
+    },
+    {
+      "id": 4383,
+      "time": "2026-11-18T10:24:10.438786+00:00",
+      "kind": "agent_completed",
+      "agent": "review-docs",
+      "attempt": "review-docs-8-8",
+      "exit_code": 0
+    },
+    {
+      "id": 4388,
+      "time": "2026-11-18T10:24:41.547782+00:00",
+      "kind": "review_role_completed",
+      "role": "docs",
+      "attempt_id": "review-docs-8-8"
+    },
+    {
+      "id": 4390,
+      "time": "2026-11-18T10:24:52.539568+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "MERGE",
+      "cycle": 8
+    },
+    {
+      "id": 4391,
+      "time": "2026-11-18T10:24:58.396387+00:00",
+      "kind": "transition",
+      "phase": "APPROVED",
+      "stage": "NOTIFY",
+      "cycle": 8
+    },
+    {
+      "id": 4395,
+      "time": "2026-11-18T10:25:20.995752+00:00",
+      "kind": "dispatch_intent",
+      "agent": "investigator",
+      "attempt": "investigator-8-6",
+      "role": "investigator"
+    },
+    {
+      "id": 4400,
+      "time": "2026-11-18T10:26:54.893845+00:00",
+      "kind": "process_completed",
+      "agent": "investigator",
+      "attempt": "investigator-8-6",
+      "exit_code": 0
+    },
+    {
+      "id": 4401,
+      "time": "2026-11-18T10:27:03.637676+00:00",
+      "kind": "agent_completed",
+      "agent": "investigator",
+      "attempt": "investigator-8-6",
+      "exit_code": 0
+    },
+    {
+      "id": 4404,
+      "time": "2026-11-18T10:27:20.464215+00:00",
+      "kind": "transition",
+      "phase": "AWAITING_TEST",
+      "stage": "NOTIFY",
+      "cycle": 8
+    }
+  ]
+}

@@ -112,7 +112,7 @@ button[aria-pressed="true"] { background: #e8f0fd; border-color: var(--blue); }
 #timeline li.timeline-node .node-card {
   border: 1px solid var(--line); border-left-width: 8px; border-radius: 8px;
   padding: 7px 10px; background: #fff; cursor: pointer;
-  min-height: 84px;
+  min-height: 84px; user-select: text;
 }
 #timeline li.timeline-node .node-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .node-card .node-label { display: block; font-weight: 600; }
