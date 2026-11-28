@@ -57,7 +57,21 @@ instead of dropping an edge, sharing a false trunk or moving a dead-end branch o
 the main spine. Hovering or focusing a connector emphasises it together with its
 source and target cards so an unavoidable long route can be traced without moving the
 timeline. Selection, refresh, resize and scrolling do not change the routing policy or
-the viewport.
+the viewport. Node text can be selected and copied; releasing the pointer after a
+selection does not activate the card or clear the selection, ordinary clicks and
+keyboard activation still open the detail, and a background status refresh or resize
+defers redrawing the current run's timeline while its text is selected.
+
+The retained accumulated production history keeps all 115 recorded nodes and its
+interruption evidence. A same-visit retry still follows its own earlier turn, while a
+cross-visit continuation follows its current stage visit even when an older attempt was
+interrupted, so the two current reviewers appear together on their own stage row
+instead of being pulled apart by old history. Ordinary column gaps are classified
+before any gutter space is reserved, so unused gutters no longer push the main spine
+far right. A genuinely long cross-cycle worker input keeps one narrow, traceable gutter.
+At a shared-gap four-way join the gutter return claims the highest arrival track, so
+peer arrivals never share a track or cut across a short arrival stub and the cluster
+does not read as one merged band; every member keeps its own port and arrowhead.
 
 The reproduced cycle-seven relationship chain confirms the same rule on the reported
 shape: the upstream stage to REVIEW, REVIEW's fork to both reviewers, both reviewer
@@ -349,7 +363,11 @@ regressing authority, an in-flight reload discarded rather than replacing a newe
 a genuine competing writer refusing a stale effect and explicit
 Save after Reload succeeding, missing run authority never being guessed or used for a
 mutation, the reported cycle-seven graph with no left detour or false join across
-desktop and narrow sizes, external-edit recovery that refreshes hash and version
+desktop and narrow sizes, the retained 115-node production history with its current
+reviewers on their own stage row, one necessary narrow gutter, every original node and
+interruption retained, a CHECK four-way join without shared arrival tracks or crossings
+on arrival stubs, and selectable timeline text that survives pointer release and
+status refresh, external-edit recovery that refreshes hash and version
 without a
 matching answer, save-after-recovery with the refreshed hash and prior version,
 send-after-recovery of only the new version, explicit keep-or-replace conflict choice
@@ -373,7 +391,21 @@ external-edit provenance and recovery, and the real gateway's resolution of actu
 historical plan and output references remain operator or integration evidence rather
 than automated proof. Browser tests use shared golden responses served through the real
 loopback server; they prove DOM geometry, authority ordering and interaction in headless
-Chrome, not the production gateway, real broker delivery or human visual acceptance. The
-current-candidate screenshot and measured geometry are diagnostic evidence only; the
-operators must still retest routing, first Send, a later Save and conflict recovery from
-a freshly served candidate and record their own disposition.
+Chrome, not the production gateway, real broker delivery or human visual acceptance.
+
+This delivery adopts the reviewed manual timeline repair as a bounded change. The
+retained-history browser regression depends on the corrected workflow projection, so
+this worker verified the full suite in a temporary copied source tree with that exact
+reviewed projection overlaid for composition only; the overlay is not part of this
+worker's delivery. Where that projection is absent, as in this worker's own checkout
+before integration, the retained-history scenario reports an explicit skip naming the
+W04 dependency instead of a routing result, and the same assertion runs unchanged once
+the projection is present. W04 owns the same correction in the integrated checkout
+and must run the full suite and the focused retained-history and browser checks again
+with both owned subsets, and the immutable candidate repeats those checks. The
+operator's earlier
+“Looks good now” is retained as scoped historical evidence for the manual timeline
+patch, not as final acceptance of any normal-delivery candidate. The operator must
+still decide on the resulting candidate after the integrated checks, independent review
+and audit, and that decision remains separate from earlier feedback and revision
+dispositions.

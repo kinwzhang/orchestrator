@@ -349,7 +349,7 @@ async function refreshStatus() {
   if (sequence !== null) state.statusSequence = sequence;
   const previousPlanDocument = state.status ? state.status.plan_document : null;
   state.status = status;
-  renderTimeline(status);
+  refreshTimeline(status);
   renderWatch(status);
   updatePlanAvailability(previousPlanDocument, status.plan_document);
   const label = `${status.run.stage} · ${status.run.phase}`;
@@ -605,26 +605,40 @@ function planCausalRoutes(layout, nodes, edges, geometry) {
     if (!incoming.has(edge.to)) incoming.set(edge.to, []);
     incoming.get(edge.to).push(edge);
   }
+  // Order ports by lane so a right-hand branch does not depart left of
+  // the main path and cross it on the way to its destination.
+  const byLane = (a, b) => layout.columns.get(a) - layout.columns.get(b)
+    || (a < b ? -1 : a > b ? 1 : 0);
   for (const list of outgoing.values()) {
-    list.sort((a, b) => (a.to === b.to ? 0 : a.to < b.to ? -1 : 1));
+    list.sort((a, b) => byLane(a.to, b.to));
   }
   for (const list of incoming.values()) {
-    list.sort((a, b) => (a.from === b.from ? 0 : a.from < b.from ? -1 : 1));
+    list.sort((a, b) => byLane(a.from, b.from));
   }
   for (const edge of edges) {
-    edge.offsetOut = edgePortOffset(outgoing.get(edge.from), edge);
-    edge.offsetIn = edgePortOffset(incoming.get(edge.to), edge);
+    const departures = outgoing.get(edge.from);
+    const arrivals = incoming.get(edge.to);
+    edge.offsetOut = edgePortOffset(departures, edge);
+    edge.offsetIn = edgePortOffset(arrivals, edge);
     const sourceColumn = layout.columns.get(edge.from) - geometry.minColumn;
     const targetColumn = layout.columns.get(edge.to) - geometry.minColumn;
     edge.sourceColumn = sourceColumn;
     edge.targetColumn = targetColumn;
-    edge.x1 = geometry.columnX[sourceColumn] + geometry.nodeWidth / 2 + edge.offsetOut;
-    edge.x2 = geometry.columnX[targetColumn] + geometry.nodeWidth / 2 + edge.offsetIn;
     edge.sourceRank = layout.ranks.get(edge.from);
     edge.targetRank = layout.ranks.get(edge.to);
+    if (sourceColumn === targetColumn && edge.targetRank === edge.sourceRank + 1) {
+      // A sole port can move without reducing clearance at a fork or join.
+      if (departures.length === 1) edge.offsetOut = edge.offsetIn;
+      if (arrivals.length === 1) edge.offsetIn = edge.offsetOut;
+    }
+    edge.x1 = geometry.columnX[sourceColumn] + geometry.nodeWidth / 2 + edge.offsetOut;
+    edge.x2 = geometry.columnX[targetColumn] + geometry.nodeWidth / 2 + edge.offsetIn;
     edge.gapOut = edge.sourceRank;
     edge.gapIn = edge.targetRank - 1;
-    edge.gutter = Math.max(0, Math.min(geometry.columnCount, targetColumn));
+    // When a long edge returns from a right-hand lane, leave that lane
+    // outward. Crossing the inner lanes immediately cuts through their
+    // local retry branches before the edge has even reached its gutter.
+    edge.gutter = sourceColumn > targetColumn ? sourceColumn + 1 : targetColumn;
     const aligned = Math.round(edge.x1) === Math.round(edge.x2);
     if (aligned) {
       if (rankColumnClear(layout, edge.x1, edge.sourceRank + 1,
@@ -691,7 +705,26 @@ function assignRouteTracks(layout, edges) {
     }
   }
   for (const list of spans.values()) {
-    list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    // At a fork, send the outer branches across first. At a join, bring
+    // the inner branches across first. Ordering by destination then source
+    // in the opposite direction of travel handles both with distinct tracks.
+    // A gutter return claims its arrival track first: its horizontal spans
+    // from the gutter to its port, so members turning below it would cut
+    // their final stubs across it and the stubs would read as one merged
+    // join. With the return highest, crossings stay on long verticals where
+    // bridge gaps read as crossings, never on the short arrival stubs.
+    const trackOrder = ({ edge, which }) => {
+      if (which === "in") return [-2, 0, 0];
+      if (which !== "mid") return [0, 0, 0];
+      const direction = Math.sign(edge.x2 - edge.x1);
+      return [direction, -direction * edge.x2, -direction * edge.x1];
+    };
+    list.sort((a, b) => {
+      const [directionA, targetA, sourceA] = trackOrder(a);
+      const [directionB, targetB, sourceB] = trackOrder(b);
+      return directionA - directionB || targetA - targetB || sourceA - sourceB
+        || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    });
     list.forEach((span, index) => {
       span.edge[`${span.which}Track`] = index;
     });
@@ -934,6 +967,18 @@ function drawCausalEdges(layout, boxes, geometry) {
   };
 }
 
+function hasSelectedNodeText(container) {
+  const selection = window.getSelection();
+  return Boolean(selection && !selection.isCollapsed
+    && (container.contains(selection.anchorNode) || container.contains(selection.focusNode)));
+}
+
+function refreshTimeline(status) {
+  const timeline = document.getElementById("timeline");
+  if (timeline.dataset.runId === status.run.id && hasSelectedNodeText(timeline)) return;
+  renderTimeline(status);
+}
+
 function renderTimeline(status) {
   const timeline = document.getElementById("timeline");
   const canvas = document.getElementById("timeline-canvas");
@@ -942,6 +987,7 @@ function renderTimeline(status) {
   const active = document.activeElement && document.activeElement.closest
     ? document.activeElement.closest("[data-node-id]") : null;
   const focusedNodeId = active ? active.dataset.nodeId : null;
+  timeline.dataset.runId = status.run.id;
   timeline.replaceChildren();
   canvas.style.width = "0px";
   canvas.style.height = "0px";
@@ -993,27 +1039,36 @@ function renderTimeline(status) {
   const minColumn = Math.min(0, ...columnValues);
   const maxColumn = Math.max(0, ...columnValues);
   const columnCount = maxColumn - minColumn + 1;
-  // Gutter capacity stays reserved per target column so canvas geometry is
-  // stable across selection and refresh; actually travelling through a gutter
-  // is now chosen only when a direct or local orthogonal route is obstructed.
+  // Classify routes with ordinary column gaps first. Whether a vertical
+  // corridor intersects a node depends on its column/port, not unused gutter
+  // capacity. Reserve tracks only for edges that actually need a gutter;
+  // counting all historical edges pushes the spine arbitrarily far right.
   const gutterTracks = new Array(columnCount + 1).fill(0);
-  edges.forEach((edge) => {
-    const targetColumn = layout.columns.get(edge.to) - minColumn;
-    edge.gutter = Math.max(0, Math.min(columnCount, targetColumn));
+  let gutterWidths = new Array(columnCount + 1).fill(COLUMN_GAP);
+  const columnX = [];
+  let cursorX;
+  const positionColumns = () => {
+    columnX.length = 0;
+    cursorX = CANVAS_PAD + gutterWidths[0];
+    for (let index = 0; index < columnCount; index += 1) {
+      columnX.push(cursorX);
+      cursorX += nodeWidth + gutterWidths[index + 1];
+    }
+  };
+  positionColumns();
+  const routingGeometry = { columnX, nodeWidth, minColumn, columnCount };
+  planCausalRoutes(layout, nodes, edges, routingGeometry);
+  for (const edge of edges) {
+    if (edge.routeKind !== "gutter") continue;
     edge.verticalIndex = gutterTracks[edge.gutter];
     gutterTracks[edge.gutter] += 1;
-  });
-  const gutterWidths = gutterTracks.map((count) => (
-    count ? Math.max(COLUMN_GAP, count * TRACK_STEP + 16) : COLUMN_GAP));
-  const columnX = [];
-  let cursorX = CANVAS_PAD + gutterWidths[0];
-  for (let index = 0; index < columnCount; index += 1) {
-    columnX.push(cursorX);
-    cursorX += nodeWidth + gutterWidths[index + 1];
   }
-  planCausalRoutes(layout, nodes, edges, {
-    columnX, nodeWidth, minColumn, columnCount,
-  });
+  gutterWidths = gutterTracks.map((count) => (
+    count ? Math.max(COLUMN_GAP, count * TRACK_STEP + 16) : COLUMN_GAP));
+  positionColumns();
+  // Refresh port coordinates after necessary track space has been allocated.
+  // Relative node-column order is unchanged, so corridor classification is stable.
+  planCausalRoutes(layout, nodes, edges, routingGeometry);
   // Only relationships with a horizontal segment claim a gap track, so a
   // straight aligned connector never inflates an unrelated gap.
   const gapSpans = assignRouteTracks(layout, edges);
@@ -1105,7 +1160,10 @@ function renderTimeline(status) {
       card.append(nextButton);
     }
 
-    card.addEventListener("click", () => selectNode(node));
+    card.addEventListener("click", (event) => {
+      if (event.detail > 0 && hasSelectedNodeText(card)) return;
+      selectNode(node);
+    });
     card.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
@@ -3008,7 +3066,7 @@ function bind() {
   window.addEventListener("resize", () => {
     if (state.status) {
       window.requestAnimationFrame(() => {
-        if (state.status) renderTimeline(state.status);
+        if (state.status) refreshTimeline(state.status);
       });
     }
   });

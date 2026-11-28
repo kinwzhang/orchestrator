@@ -42,6 +42,62 @@
     }
     function finish(error) {
       const payload = { pass: error === undefined && results.every((item) => item.ok), results };
+      try {
+        if (win().__manualRoutingMeasurements) {
+          const r = win().__manualRoutingMeasurements;
+          const pick = (from, to) => r.edges.find(
+            (edge) => edge.from === from && edge.to === to);
+          const codeMerge = pick("attempt-review-code-5-5", "stage-merge-20");
+          const w02Check = pick("attempt-w02-3-3", "stage-check-10");
+          const checkSources = ["attempt-w01-3-8", "attempt-w02-3-3",
+            "attempt-w03-3-3", "attempt-w04-3-4"];
+          payload.measurements = {
+            nodeCount: Object.keys(r.boxes).length,
+            canvas: r.canvas,
+            minLeft: Math.min(...Object.values(r.boxes).map((box) => box.left)),
+            reviewTop: r.boxes["stage-review-19"] ? r.boxes["stage-review-19"].top : null,
+            codeTop: r.boxes["attempt-review-code-5-5"] ? r.boxes["attempt-review-code-5-5"].top : null,
+            docsTop: r.boxes["attempt-review-docs-5-5"] ? r.boxes["attempt-review-docs-5-5"].top : null,
+            codeMerge: codeMerge ? {
+              kind: codeMerge.kind, bendCount: codeMerge.bendCount,
+              length: Math.round(codeMerge.length),
+              gutterX: codeMerge.gutterX,
+            } : null,
+            w02Check: w02Check ? {
+              kind: w02Check.kind, bendCount: w02Check.bendCount,
+              length: Math.round(w02Check.length),
+              gutterX: w02Check.gutterX,
+            } : null,
+            gutterKinds: r.edges.filter((edge) => edge.kind === "gutter").length,
+            checkBoxes: Object.fromEntries(
+              [...checkSources, "stage-check-10"]
+                .filter((id) => r.boxes[id])
+                .map((id) => [id, r.boxes[id]]),
+            ),
+            checkJoin: checkSources.map((from) => {
+              const edge = pick(from, "stage-check-10");
+              if (!edge) return { from, missing: true };
+              return {
+                from,
+                kind: edge.kind,
+                bendCount: edge.bendCount,
+                length: Math.round(edge.length),
+                start: { x: Math.round(edge.start.x), y: Math.round(edge.start.y) },
+                end: { x: Math.round(edge.end.x), y: Math.round(edge.end.y) },
+                gutterX: edge.gutterX,
+                outTrackY: edge.outTrackY,
+                inTrackY: edge.inTrackY,
+                bridges: edge.bridges.length,
+                segments: edge.segments.map((segment) => ({
+                  x1: Math.round(segment.x1), y1: Math.round(segment.y1),
+                  x2: Math.round(segment.x2), y2: Math.round(segment.y2),
+                  vertical: segment.vertical,
+                })),
+              };
+            }),
+          };
+        }
+      } catch (inner) { payload.measurementsError = String(inner); }
       if (error) {
         payload.error = String(error && error.stack ? error.stack : error);
         try {
@@ -489,6 +545,20 @@
         check("pinned selection survives graph rerender",
           testState().selectedNodeId === "attempt-review-a1" &&
           !doc().getElementById("history-banner").hidden);
+        const card = nodeCard("attempt-review-a1");
+        const selection = doc().getSelection();
+        const range = doc().createRange();
+        range.selectNodeContents(card.querySelector(".node-label"));
+        selection.removeAllRanges();
+        selection.addRange(range);
+        const selectedText = selection.toString();
+        card.dispatchEvent(new (doc().defaultView.MouseEvent)("click", {
+          bubbles: true, detail: 1,
+        }));
+        await testState().refreshStatus();
+        check("timeline text remains selected after pointer release and status refresh",
+          Boolean(selectedText) && selection.toString() === selectedText && card.isConnected);
+        selection.removeAllRanges();
         selectNode("placeholder-merge");
         check("future placeholder is inspectable but not actionable",
           doc().getElementById("node-detail-title").textContent.includes("MERGE") &&
@@ -1284,9 +1354,9 @@
           upstream && upstream.kind === "direct" && upstream.bendCount === 0);
         const codeEdge = find("stage-review", "attempt-code");
         const docsEdge = find("stage-review", "attempt-docs");
-        check("REVIEW forks to both reviewers with local in-gap routes",
-          codeEdge && docsEdge && codeEdge.kind === "local"
-          && docsEdge.kind === "local" && codeEdge.bendCount <= 2
+        check("REVIEW forks to both reviewers without detours",
+          codeEdge && docsEdge && ["local", "direct"].includes(codeEdge.kind)
+          && ["local", "direct"].includes(docsEdge.kind) && codeEdge.bendCount <= 2
           && docsEdge.bendCount <= 2);
         const codeMerge = find("attempt-code", "stage-merge");
         const docsMerge = find("attempt-docs", "stage-merge");
@@ -1553,6 +1623,147 @@
           && (counts()["conversation.finish_planning"] || 0) === 0);
         check("editor keeps the submitted text visible",
           doc().getElementById("feedback-editor").value.includes("corrected wording"));
+      },
+
+      async routing_retained_history() {
+        await ready();
+        const r = testState().edgeRouting;
+        check("retained history has every original node", Object.keys(r.boxes).length === 115);
+        check("main spine does not reserve gutters for every historical edge",
+          Math.min(...Object.values(r.boxes).map((box) => box.left)) < 200);
+        const notifyFork = r.edges.filter((edge) => edge.from === "stage-notify-13");
+        check("NOTIFY planner and worker branches do not cross",
+          notifyFork.length === 5 && notifyFork.every((edge) => edge.bridges.length === 0));
+        check("NOTIFY investigator branch stays straight",
+          notifyFork.some((edge) => edge.to === "attempt-investigator-3-1"
+            && edge.bendCount === 0));
+        const checkReview = r.edges.find((edge) => edge.from === "stage-check-26"
+          && edge.to === "stage-review-27");
+        const checkInterruption = r.edges.find((edge) => edge.from === "stage-check-26"
+          && edge.to === "interruption-4004");
+        check("CHECK to REVIEW runs straight without crossing its interruption branch",
+          checkReview?.bendCount === 0 && checkReview.bridges.length === 0
+          && checkInterruption?.start.x > checkReview.start.x
+          && checkInterruption.bridges.length === 0);
+        const reviewerMerge = r.edges.find((edge) => edge.from === "attempt-review-code-7-7"
+          && edge.to === "stage-merge-28");
+        check("code review seven exits straight into MERGE",
+          reviewerMerge?.bendCount === 0 && reviewerMerge.start.x === reviewerMerge.end.x);
+        const review = r.boxes["stage-review-19"];
+        const code = r.boxes["attempt-review-code-5-5"];
+        const docs = r.boxes["attempt-review-docs-5-5"];
+        check("both current reviewers follow their actual stage row",
+          code.top > review.top && code.top === docs.top);
+        const edge = r.edges.find((edge) => edge.from === "attempt-review-code-5-5"
+          && edge.to === "stage-merge-20");
+        check("current reviewer joins locally instead of across old history",
+          edge && edge.kind !== "gutter" && edge.bendCount <= 2);
+        const w02 = r.edges.find((edge) => edge.from === "attempt-w02-3-3"
+          && edge.to === "stage-check-10");
+        check("cross-cycle worker input stays traceable in its necessary gutter",
+          w02 && w02.bendCount <= 4 && w02.gutterX > w02.start.x);
+        const retry = r.edges.filter((edge) => edge.from === "attempt-w01-3-3");
+        check("W02 departure stays clear of both W01 branches",
+          retry.length === 2 && retry.every((edge) => !edge.bridges.some(
+            (bridge) => bridge.y === w02?.outTrackY))
+          && w02?.segments[1].x1 === w02?.start.x
+          && w02?.segments[1].x2 > w02?.segments[1].x1);
+        const mergePorts = r.arrivalPorts["stage-merge-20"] || [];
+        check("MERGE join keeps distinct arrival arrows for both reviewers",
+          mergePorts.length === 2 && Math.abs(mergePorts[0] - mergePorts[1]) > 8);
+        const checkSources = ["attempt-w01-3-8", "attempt-w02-3-3",
+          "attempt-w03-3-3", "attempt-w04-3-4"];
+        const checkJoin = checkSources.map((from) => r.edges.find(
+          (edge) => edge.from === from && edge.to === "stage-check-10"));
+        check("CHECK join keeps all four recorded predecessors",
+          checkJoin.every(Boolean) && checkJoin.length === 4);
+        check("CHECK join keeps four distinct arrival arrows",
+          (r.arrivalPorts["stage-check-10"] || []).length === 4
+          && doc().querySelectorAll(
+            '#timeline-edges .edge-path[data-to="stage-check-10"][marker-end]').length === 4);
+        const checkHorizontals = [];
+        for (const edge of checkJoin) {
+          for (const segment of edge.segments) {
+            if (!segment.vertical) checkHorizontals.push(segment.y1);
+          }
+        }
+        const orderedHorizontals = [...checkHorizontals].sort((a, b) => a - b);
+        let horizontalsDistinct = checkHorizontals.length === 4;
+        for (let index = 1; index < orderedHorizontals.length; index += 1) {
+          if (orderedHorizontals[index] - orderedHorizontals[index - 1] < 12) {
+            horizontalsDistinct = false;
+          }
+        }
+        check("CHECK join horizontals never share a track",
+          horizontalsDistinct);
+        const finalStubCrossed = (edge) => edge.bridges.some(
+          (bridge) => Math.abs(bridge.x - edge.end.x) < 1);
+        check("CHECK arrivals never cut across a peer arrival stub",
+          checkJoin.every((edge) => !finalStubCrossed(edge)));
+        const segmentsCross = (vertical, horizontal) => {
+          const left = Math.min(horizontal.x1, horizontal.x2);
+          const right = Math.max(horizontal.x1, horizontal.x2);
+          const low = Math.min(vertical.y1, vertical.y2);
+          const high = Math.max(vertical.y1, vertical.y2);
+          return vertical.x1 > left + 1 && vertical.x1 < right - 1
+            && horizontal.y1 > low + 4 && horizontal.y1 < high - 4;
+        };
+        let joinCrossings = 0;
+        for (let left = 0; left < checkJoin.length; left += 1) {
+          for (let right = left + 1; right < checkJoin.length; right += 1) {
+            for (const vertical of checkJoin[left].segments.filter(
+              (segment) => segment.vertical)) {
+              for (const horizontal of checkJoin[right].segments.filter(
+                (segment) => !segment.vertical)) {
+                if (segmentsCross(vertical, horizontal)) joinCrossings += 1;
+              }
+            }
+            for (const vertical of checkJoin[right].segments.filter(
+              (segment) => segment.vertical)) {
+              for (const horizontal of checkJoin[left].segments.filter(
+                (segment) => !segment.vertical)) {
+                if (segmentsCross(vertical, horizontal)) joinCrossings += 1;
+              }
+            }
+          }
+        }
+        check("CHECK join members never cross each other",
+          joinCrossings === 0);
+        assertNoNodeOverlap();
+        assertMeasuredEdges(testState().status.nodes.reduce(
+          (n, node) => n + (node.predecessor_ids || []).length, 0));
+        const signature = () => JSON.stringify(testState().edgeRouting.edges.map(
+          (item) => [item.from, item.to, item.kind, item.bendCount, item.gutterX]));
+        const before = signature();
+        const scroll = doc().getElementById("timeline-scroll");
+        selectNode("attempt-review-code-5-5");
+        check("selecting the repaired reviewer keeps the route policy",
+          signature() === before);
+        check("selecting history pins the view",
+          !doc().getElementById("history-banner").hidden);
+        const top = scroll.scrollTop;
+        const left = scroll.scrollLeft;
+        await testState().refreshStatus();
+        await sleep(80);
+        check("refresh preserves the timeline viewport",
+          Math.abs(scroll.scrollTop - top) < 2
+          && Math.abs(scroll.scrollLeft - left) < 2);
+        check("refresh preserves the repaired route policy",
+          signature() === before);
+        click("return-current");
+        await setViewport(640, 900);
+        check("narrow layout keeps every retained node",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 115);
+        check("narrow layout keeps horizontal scrolling instead of flattening causality",
+          scroll.scrollWidth > scroll.clientWidth + 4);
+        assertMeasuredEdges(testState().status.nodes.reduce(
+          (n, node) => n + (node.predecessor_ids || []).length, 0));
+        check("narrow resize keeps the repaired route policy",
+          signature() === before);
+        await setViewport(1280, 900);
+        check("wide resize restores the repaired route policy",
+          signature() === before);
+        win().__manualRoutingMeasurements = testState().edgeRouting;
       },
 
       async routing_cycle7_reported() {
