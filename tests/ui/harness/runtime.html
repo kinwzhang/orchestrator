@@ -1,0 +1,2213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>orch UI DOM harness</title>
+</head>
+<body>
+  <iframe id="app" src="/" width="1280" height="900"></iframe>
+  <pre id="results">PENDING</pre>
+  <script>
+    "use strict";
+    const frame = document.getElementById("app");
+    const results = [];
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    function check(name, ok) { results.push({ name, ok: Boolean(ok) }); }
+    function doc() { return frame.contentDocument; }
+    function win() { return frame.contentWindow; }
+    function click(id) { doc().getElementById(id).click(); }
+    function nodeEl(id) { return doc().querySelector(`[data-node-id="${id}"]`); }
+    function nodeCard(id) { return nodeEl(id).querySelector(".node-card"); }
+    function selectNode(id) { nodeCard(id).click(); }
+    function rectOf(id) { return nodeCard(id).getBoundingClientRect(); }
+    function rect(el) { return el.getBoundingClientRect(); }
+    function setValue(id, value) {
+      const element = doc().getElementById(id);
+      element.value = value;
+      element.dispatchEvent(new (win().Event)("input", { bubbles: true }));
+    }
+    async function waitFor(fn, timeout = 20000) {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        try { if (fn()) return true; } catch (error) { /* frame not ready */ }
+        await sleep(50);
+      }
+      throw new Error("waitFor timed out");
+    }
+    function testState() { return win().__orchTest; }
+    function counts() { return testState().requestCounts; }
+    function lastRequest(operation) {
+      const list = testState().lastRequests.filter((item) => item.operation === operation);
+      return list[list.length - 1];
+    }
+    function finish(error) {
+      const payload = { pass: error === undefined && results.every((item) => item.ok), results };
+      try {
+        if (win().__manualRoutingMeasurements) {
+          const r = win().__manualRoutingMeasurements;
+          const pick = (from, to) => r.edges.find(
+            (edge) => edge.from === from && edge.to === to);
+          const codeMerge = pick("attempt-review-code-5-5", "stage-merge-20");
+          const w02Check = pick("attempt-w02-3-3", "stage-check-10");
+          const checkSources = ["attempt-w01-3-8", "attempt-w02-3-3",
+            "attempt-w03-3-3", "attempt-w04-3-4"];
+          payload.measurements = {
+            nodeCount: Object.keys(r.boxes).length,
+            canvas: r.canvas,
+            minLeft: Math.min(...Object.values(r.boxes).map((box) => box.left)),
+            reviewTop: r.boxes["stage-review-19"] ? r.boxes["stage-review-19"].top : null,
+            codeTop: r.boxes["attempt-review-code-5-5"] ? r.boxes["attempt-review-code-5-5"].top : null,
+            docsTop: r.boxes["attempt-review-docs-5-5"] ? r.boxes["attempt-review-docs-5-5"].top : null,
+            codeMerge: codeMerge ? {
+              kind: codeMerge.kind, bendCount: codeMerge.bendCount,
+              length: Math.round(codeMerge.length),
+              gutterX: codeMerge.gutterX,
+            } : null,
+            w02Check: w02Check ? {
+              kind: w02Check.kind, bendCount: w02Check.bendCount,
+              length: Math.round(w02Check.length),
+              gutterX: w02Check.gutterX,
+            } : null,
+            gutterKinds: r.edges.filter((edge) => edge.kind === "gutter").length,
+            checkBoxes: Object.fromEntries(
+              [...checkSources, "stage-check-10"]
+                .filter((id) => r.boxes[id])
+                .map((id) => [id, r.boxes[id]]),
+            ),
+            checkJoin: checkSources.map((from) => {
+              const edge = pick(from, "stage-check-10");
+              if (!edge) return { from, missing: true };
+              return {
+                from,
+                kind: edge.kind,
+                bendCount: edge.bendCount,
+                length: Math.round(edge.length),
+                start: { x: Math.round(edge.start.x), y: Math.round(edge.start.y) },
+                end: { x: Math.round(edge.end.x), y: Math.round(edge.end.y) },
+                gutterX: edge.gutterX,
+                outTrackY: edge.outTrackY,
+                inTrackY: edge.inTrackY,
+                bridges: edge.bridges.length,
+                segments: edge.segments.map((segment) => ({
+                  x1: Math.round(segment.x1), y1: Math.round(segment.y1),
+                  x2: Math.round(segment.x2), y2: Math.round(segment.y2),
+                  vertical: segment.vertical,
+                })),
+              };
+            }),
+          };
+        }
+      } catch (inner) { payload.measurementsError = String(inner); }
+      if (error) {
+        payload.error = String(error && error.stack ? error.stack : error);
+        try {
+          payload.debug = {
+            requests: testState().lastRequests.slice(-6),
+            popup: doc().getElementById("popup").hidden
+              ? null : doc().getElementById("popup-message").textContent,
+            archive: doc().getElementById("settings-archive").textContent,
+            settingsHidden: doc().getElementById("settings-panel").hidden,
+            feedback: (() => {
+              try { return testState().feedback; } catch (inner) { return String(inner); }
+            })(),
+            lastFeedbackError: testState().lastFeedbackError,
+            revision: testState().state.revision,
+            authorityRunId: testState().state.authorityRunId,
+          };
+        } catch (inner) { payload.debug = String(inner); }
+      }
+      document.getElementById("results").textContent = JSON.stringify(payload);
+    }
+
+    async function ready() {
+      await waitFor(() => testState() && testState().ready);
+      await waitFor(() => doc().querySelectorAll("#timeline li.timeline-node").length > 0);
+      await sleep(80);
+    }
+
+    function overlaps(a, b) {
+      return a.left < b.right - 1 && b.left < a.right - 1
+        && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    }
+
+    function assertNoNodeOverlap() {
+      const nodes = [...doc().querySelectorAll("#timeline li.timeline-node .node-card")];
+      let ok = true;
+      for (let i = 0; i < nodes.length; i += 1) {
+        for (let j = i + 1; j < nodes.length; j += 1) {
+          if (overlaps(rect(nodes[i]), rect(nodes[j]))) ok = false;
+        }
+      }
+      check("no timeline node overlaps", ok);
+    }
+
+    function assertMeasuredEdges(expected) {
+      const state = testState();
+      const routing = state.edgeRouting;
+      const paths = [...doc().querySelectorAll("#timeline-edges .edge-path")];
+      check("visible directed connector count matches evidence edges",
+        state.edgeCount === expected && routing.edges.length === expected);
+      check("every relationship keeps its own visible arrowhead",
+        state.arrowCount === expected
+        && paths.length === expected
+        && paths.every((path) => path.getAttribute("marker-end")));
+      check("connectors are real SVG paths", paths.length === expected);
+      let starts = true;
+      let ends = true;
+      let marker = true;
+      let clear = true;
+      let connected = true;
+      let orthogonal = true;
+      let directOk = true;
+      let localOk = true;
+      const inside = (box, x, y) => x > box.left + 1 && x < box.left + box.width - 1
+        && y > box.top + 1 && y < box.top + box.height - 1;
+      for (const edge of routing.edges) {
+        const source = routing.boxes[edge.from];
+        const target = routing.boxes[edge.to];
+        if (Math.abs(edge.start.y - (source.top + source.height)) > 1) starts = false;
+        if (Math.abs(edge.end.y - (target.top - 4)) > 1) ends = false;
+        if (edge.marker !== "url(#timeline-arrow)") marker = false;
+        if (!edge.segments.length) connected = false;
+        let cursor = null;
+        for (const segment of edge.segments) {
+          const vertical = Math.abs(segment.x1 - segment.x2) < 0.5;
+          const horizontal = Math.abs(segment.y1 - segment.y2) < 0.5;
+          if (!vertical && !horizontal) orthogonal = false;
+          if (Boolean(segment.vertical) !== vertical) orthogonal = false;
+          if (cursor) {
+            if (Math.abs(cursor.x - segment.x1) > 1
+                || Math.abs(cursor.y - segment.y1) > 1) connected = false;
+          } else if (Math.abs(segment.x1 - edge.start.x) > 1
+              || Math.abs(segment.y1 - edge.start.y) > 1) {
+            connected = false;
+          }
+          cursor = { x: segment.x2, y: segment.y2 };
+          const lowX = Math.min(segment.x1, segment.x2);
+          const highX = Math.max(segment.x1, segment.x2);
+          const lowY = Math.min(segment.y1, segment.y2);
+          const highY = Math.max(segment.y1, segment.y2);
+          for (const box of Object.values(routing.boxes)) {
+            if (vertical) {
+              for (let y = lowY + 2; y < highY - 2; y += 7) {
+                if (inside(box, segment.x1, y)) clear = false;
+              }
+            } else {
+              for (let x = lowX + 2; x < highX - 2; x += 7) {
+                if (inside(box, x, segment.y1)) clear = false;
+              }
+            }
+          }
+        }
+        if (cursor && (Math.abs(cursor.x - edge.end.x) > 1
+            || Math.abs(cursor.y - edge.end.y) > 1)) connected = false;
+        const manhattan = Math.abs(edge.end.x - edge.start.x)
+          + Math.abs(edge.end.y - edge.start.y);
+        if (edge.kind === "direct") {
+          if (edge.segments.length !== 1
+              || Math.abs(edge.segments[0].x1 - edge.segments[0].x2) > 1
+              || Math.abs(edge.length - Math.abs(edge.end.y - edge.start.y)) > 2) {
+            directOk = false;
+          }
+        }
+        if (edge.kind === "local") {
+          if (edge.bendCount > 2 || edge.gutterX !== null
+              || Math.abs(edge.length - manhattan) > 2) {
+            localOk = false;
+          }
+        }
+      }
+      check("each connector starts at a measured predecessor bottom", starts);
+      check("each connector arrives just above its measured target top", ends);
+      check("every path references the visible arrow marker", marker);
+      check("no routed segment passes through a node body", clear);
+      check("orthogonal route segments connect end to end", connected && orthogonal);
+      check("clear aligned neighbor ports take one straight downward segment", directOk);
+      check("local offsets route in-gap with at most two bends", localOk);
+      let spaced = true;
+      for (const ports of Object.values(routing.arrivalPorts)) {
+        const ordered = [...ports].sort((a, b) => a - b);
+        for (let index = 1; index < ordered.length; index += 1) {
+          if (ordered[index] - ordered[index - 1] < routing.arrowWidth + 1) spaced = false;
+        }
+      }
+      check("incoming relationships use distinct arrival ports with arrow clearance", spaced);
+      const horizontals = [];
+      routing.edges.forEach((edge, index) => edge.horizontal.forEach((span) => {
+        horizontals.push({
+          index, y: Math.round(span.y),
+          x1: Math.min(span.x1, span.x2), x2: Math.max(span.x1, span.x2),
+        });
+      }));
+      let separated = true;
+      for (let left = 0; left < horizontals.length; left += 1) {
+        for (let right = left + 1; right < horizontals.length; right += 1) {
+          const a = horizontals[left];
+          const b = horizontals[right];
+          if (a.index === b.index) continue;
+          if (a.y === b.y && Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > 2) separated = false;
+        }
+      }
+      check("unrelated collinear segments use separate tracks", separated);
+      const bridged = routing.crossings.every((point) => routing.edges.some(
+        (edge) => edge.bridges.some((bridge) => bridge.x === point.x
+          && bridge.y === point.y
+          && String(edge.d).includes(`M ${bridge.x} ${bridge.bottom}`))));
+      check("every measured crossing carries a visible bridge gap",
+        routing.bridgeCount === routing.crossings.length && bridged);
+      let forkPorts = true;
+      for (const ports of Object.values(routing.departurePorts)) {
+        const ordered = [...ports].sort((a, b) => a - b);
+        for (let index = 1; index < ordered.length; index += 1) {
+          if (ordered[index] - ordered[index - 1] < routing.arrowWidth + 1) forkPorts = false;
+        }
+      }
+      check("fork branches leave distinct source ports", forkPorts);
+      check("arrow marker definition is present",
+        Boolean(doc().querySelector("#timeline-edges marker#timeline-arrow")));
+    }
+
+    function assertBranchGeometry() {
+      const plan = rectOf("stage-plan");
+      const a1 = rectOf("attempt-review-a1");
+      const a2 = rectOf("attempt-review-a2");
+      const join = rectOf("stage-review-1");
+      const spine = testState().spineIds || [];
+      check("root sits above its successors", plan.bottom <= a1.top && plan.bottom <= a2.top);
+      check("fork branches sit side by side on one row",
+        Math.abs(a1.top - a2.top) < 3 && a1.right <= a2.left + 1);
+      check("fork branch centers differ", Math.abs(
+        (a1.left + a1.width / 2) - (a2.left + a2.width / 2)) > 40);
+      check("longest evidenced path is the left-aligned spine",
+        spine.includes("stage-plan") && spine.includes("attempt-review-a1")
+        && spine.includes("stage-review-1") && spine.includes("stage-prepare-1"));
+      check("dead-end branch stays right of the main spine", a2.left > a1.right + 4);
+      check("join sits below both branches", join.top >= Math.max(a1.bottom, a2.bottom));
+      const joinCenter = join.left + join.width / 2;
+      const spineCenter = a1.left + a1.width / 2;
+      check("spine join stays aligned with the left lane",
+        Math.abs(joinCenter - spineCenter) < 3);
+      check("later stage follows the join",
+        rectOf("stage-prepare-1").top >= join.bottom);
+      check("no fabricated edge touches the placeholder",
+        [...doc().querySelectorAll("#timeline-edges .edge-path")].every(
+          (path) => path.dataset.from !== "placeholder-merge"
+            && path.dataset.to !== "placeholder-merge"));
+    }
+
+    function assertWorkspaceLayout() {
+      const timeline = rect(doc().getElementById("timeline-wrap"));
+      const detail = rect(doc().getElementById("node-detail"));
+      const main = rect(doc().getElementById("main-body"));
+      check("node detail is to the right of the bounded timeline",
+        detail.left >= timeline.right - 1);
+      check("timeline does not take the whole width",
+        timeline.width < main.width * 0.62);
+      check("timeline region scrolls independently",
+        getComputedStyle(doc().getElementById("timeline-scroll")).overflow === "auto");
+      check("node detail has its own scroll region",
+        getComputedStyle(doc().getElementById("node-detail")).overflow === "auto");
+    }
+
+    async function setViewport(width, height) {
+      frame.width = width;
+      if (height) frame.height = height;
+      await sleep(260);
+    }
+
+    function assertStatusCollapsed() {
+      const panel = doc().getElementById("status-panel");
+      const toggle = doc().getElementById("status-toggle");
+      check("status panel is collapsed at first", panel.classList.contains("collapsed"));
+      check("status toggle is a keyboard-reachable native button",
+        toggle.tagName === "BUTTON" && toggle.tabIndex >= 0);
+      check("collapsed status toggle exposes aria state",
+        toggle.getAttribute("aria-expanded") === "false");
+      check("collapsed status body is not rendered",
+        getComputedStyle(doc().getElementById("status-body")).display === "none");
+      check("status floats at the page end",
+        getComputedStyle(panel).position === "fixed");
+    }
+
+    function openOverlayOn(cell) {
+      cell.dispatchEvent(new (win().MouseEvent)("mouseenter", { bubbles: false }));
+    }
+
+    const scenarios = {
+      async shell() {
+        await ready();
+        const header = doc().getElementById("app-header");
+        check("sticky header", getComputedStyle(header).position === "sticky");
+        check("settings button visible", doc().getElementById("settings-button").offsetParent !== null);
+        check("panel resizer present", Boolean(doc().getElementById("panel-resizer")));
+        check("status label sits beside the development name",
+          doc().getElementById("development-status").textContent.includes("PREPARE"));
+
+        const panel = doc().getElementById("project-panel");
+        const toggle = doc().getElementById("panel-toggle");
+        check("expanded arrow points left", toggle.textContent.trim() === "\u25C0");
+        check("collapse control is a button", toggle.tagName === "BUTTON" && toggle.tabIndex >= 0);
+        check("expanded aria state", toggle.getAttribute("aria-expanded") === "true");
+        check("collapse accessible name", toggle.getAttribute("aria-label") === "Collapse project panel");
+        click("panel-toggle");
+        check("panel collapses", panel.classList.contains("collapsed"));
+        check("collapsed arrow points right", toggle.textContent.trim() === "\u25B6");
+        check("collapsed aria state", toggle.getAttribute("aria-expanded") === "false");
+        check("expand accessible name", toggle.getAttribute("aria-label") === "Expand project panel");
+        click("panel-toggle");
+        check("panel expands", !panel.classList.contains("collapsed"));
+
+        const widthBefore = panel.getBoundingClientRect().width;
+        const resizer = doc().getElementById("panel-resizer");
+        resizer.dispatchEvent(new (win().MouseEvent)("pointerdown", { bubbles: true, clientX: 260 }));
+        win().dispatchEvent(new (win().MouseEvent)("pointermove", { bubbles: true, clientX: 330 }));
+        win().dispatchEvent(new (win().MouseEvent)("pointerup", { bubbles: true, clientX: 330 }));
+        check("panel width adjustable", panel.getBoundingClientRect().width > widthBefore);
+
+        check("development tabs rendered", doc().querySelectorAll("#tab-bar button").length >= 1);
+        check("in-progress group populated", doc().querySelectorAll("#list-in-progress li").length >= 1);
+        assertWorkspaceLayout();
+        assertBranchGeometry();
+        assertMeasuredEdges(5);
+        assertNoNodeOverlap();
+
+        const actionsBefore = counts()["workflow.action"] || 0;
+        check("Next sits under the current node", Boolean(
+          doc().querySelector('[data-node-id="stage-prepare-1"] #next-button')));
+        check("Next is not in the header", !doc().querySelector("#development-heading #next-button"));
+        click("next-button");
+        await waitFor(() => (counts()["workflow.action"] || 0) === actionsBefore + 1);
+        await sleep(150);
+        check("Next issues exactly one normal action",
+          (counts()["workflow.action"] || 0) === actionsBefore + 1);
+        const nextRequest = lastRequest("workflow.action");
+        check("Next carries the current revision", nextRequest.expected_revision === "run:run-1:7");
+
+        selectNode("stage-plan");
+        check("history pins", !doc().getElementById("history-banner").hidden);
+        check("historical node has no Next", !doc().querySelector("#next-button"));
+        check("history label names stage",
+          doc().getElementById("history-label").textContent.includes("PLAN"));
+        const statusBefore = counts()["status.get"] || 0;
+        click("refresh-toggle");
+        check("refresh toggle pressed",
+          doc().getElementById("refresh-toggle").getAttribute("aria-pressed") === "true");
+        await waitFor(() => (counts()["status.get"] || 0) > statusBefore, 5000);
+        await sleep(1200);
+        check("pinned view survives refresh", !doc().getElementById("history-banner").hidden);
+        check("pinned node stays selected",
+          testState().selectedNodeId === "stage-plan");
+        check("selected node detail survives graph rerender",
+          doc().getElementById("node-detail-title").textContent.includes("PLAN"));
+        check("refresh observes status only",
+          (counts()["workflow.action"] || 0) === actionsBefore + 1);
+        check("toggle observes once per second", testState().refreshIntervalMs === 1000);
+        click("refresh-toggle");
+        check("refresh stops",
+          doc().getElementById("refresh-toggle").getAttribute("aria-pressed") === "false");
+        click("return-current");
+        check("return to current hides pin", doc().getElementById("history-banner").hidden);
+        check("return selects current node",
+          testState().selectedNodeId === "stage-prepare-1");
+      },
+
+      async graph_fork_join() {
+        await ready();
+        check("all actual and placeholder nodes render",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 6);
+        check("root depth is zero",
+          nodeEl("stage-plan").dataset.depth === "0");
+        check("parallel attempts share a rank",
+          nodeEl("attempt-review-a1").dataset.depth ===
+          nodeEl("attempt-review-a2").dataset.depth);
+        check("join follows attempts",
+          Number(nodeEl("stage-review-1").dataset.depth) ===
+          Number(nodeEl("attempt-review-a1").dataset.depth) + 1);
+        check("predecessor datasets are explicit",
+          nodeEl("stage-review-1").dataset.predecessorIds ===
+          "attempt-review-a1,attempt-review-a2");
+        check("fork label names cardinality",
+          nodeEl("stage-plan").querySelector(".node-relation").textContent.includes("Forks to 2"));
+        check("join label names cardinality",
+          nodeEl("stage-review-1").querySelector(".node-relation").textContent.includes("Joins 2"));
+        assertBranchGeometry();
+        assertMeasuredEdges(5);
+        assertNoNodeOverlap();
+        check("placeholder has no Next", !nodeCard("placeholder-merge").querySelector("#next-button"));
+
+        await setViewport(480, 900);
+        check("narrow layout keeps every node",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 6);
+        const scroll = doc().getElementById("timeline-scroll");
+        check("narrow layout scrolls horizontally instead of flattening causality",
+          scroll.scrollWidth > scroll.clientWidth + 4);
+        check("narrow layout stacks detail by accessible flow",
+          rect(doc().getElementById("node-detail")).top >=
+          rect(doc().getElementById("timeline-wrap")).bottom - 1);
+        check("narrow layout preserves branch side-by-side placement",
+          rectOf("attempt-review-a1").top === rectOf("attempt-review-a2").top);
+        assertMeasuredEdges(5);
+        check("narrow layout still exposes node detail",
+          doc().getElementById("node-detail").offsetHeight > 0 &&
+          doc().getElementById("node-detail-title").textContent.length > 0);
+        await setViewport(1280, 900);
+        assertWorkspaceLayout();
+        assertBranchGeometry();
+        assertMeasuredEdges(5);
+        check("wide layout keeps cards visible", nodeCard("stage-prepare-1").offsetHeight > 0);
+      },
+
+      async graph_unequal() {
+        await ready();
+        check("unequal fork fixture renders",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 7);
+        const a1 = rectOf("attempt-review-a1");
+        const extended = rectOf("attempt-review-a1b");
+        const a2 = rectOf("attempt-review-a2");
+        const join = rectOf("stage-review-1");
+        check("branch with an extra node runs deeper",
+          extended.top > a2.bottom - 1);
+        check("longest deep branch becomes the left spine",
+          Math.abs((extended.left + extended.width / 2)
+            - (a1.left + a1.width / 2)) < 4 &&
+          Math.abs((join.left + join.width / 2)
+            - (extended.left + extended.width / 2)) < 4);
+        check("unequal branches converge on the shared join",
+          join.top >= Math.max(extended.bottom, a2.bottom));
+        check("the shorter branch remains right of the spine",
+          a2.left > extended.right + 4);
+        check("six evidence connectors are drawn", testState().edgeCount === 6);
+        check("multi-edge join keeps one visible arrowhead per relationship",
+          doc().querySelectorAll('#timeline-edges .edge-path[data-to="stage-review-1"]').length === 2 &&
+          doc().querySelectorAll('#timeline-edges .edge-path[marker-end][data-to="stage-review-1"]').length === 2);
+        assertNoNodeOverlap();
+        check("frontier has no fabricated successor",
+          !doc().querySelector('#timeline li[data-node-id="stage-prepare-1"] .node-relation')
+            .textContent.includes("Forks to"));
+      },
+
+      async graph_retry() {
+        await ready();
+        check("retry chain renders", doc().querySelectorAll("#timeline li.timeline-node").length === 5);
+        check("retry follows its own attempt",
+          nodeCard("attempt-code-a2").textContent.includes("Retry after: attempt-code-a1"));
+        check("failed attempt keeps text state",
+          nodeEl("attempt-code-a2").dataset.state === "failed");
+        check("retry chain follows its own failed attempts",
+          Number(nodeEl("attempt-code-a2").dataset.depth) ===
+          Number(nodeEl("attempt-code-a1").dataset.depth) + 1 &&
+          Number(nodeEl("attempt-code-a3").dataset.depth) ===
+          Number(nodeEl("attempt-code-a2").dataset.depth) + 1);
+        check("completed current node has no Next", !doc().querySelector("#next-button"));
+        check("completed elapsed duration freezes",
+          nodeCard("attempt-code-a1").textContent.includes("Elapsed: 1m 0s"));
+        check("planner shows timestamps without elapsed counter",
+          nodeCard("stage-plan").textContent.includes("Planner timestamps only") &&
+          !nodeCard("stage-plan").textContent.includes("Elapsed:"));
+        check("retry chain draws four connectors", testState().edgeCount === 4);
+        selectNode("attempt-code-a2");
+        check("failed historical node pinned", !doc().getElementById("history-banner").hidden);
+        check("non-interactive node hides input", doc().getElementById("interaction").hidden);
+        check("node activity is shown for selected node",
+          doc().getElementById("node-detail-title").textContent.includes("CODE"));
+      },
+
+      async graph_legacy() {
+        await ready();
+        check("legacy nodes render", doc().querySelectorAll("#timeline li.timeline-node").length === 2);
+        check("first legacy node is the snapshot root",
+          nodeCard("stage-plan").textContent.includes("Root of this snapshot"));
+        check("unknown legacy predecessor is labelled",
+          nodeCard("stage-prepare").textContent.includes("Predecessor unavailable (legacy evidence gap)"));
+        check("legacy gap is not linked by array position", testState().edgeCount === 0);
+        check("legacy gap has no arrowheads",
+          doc().querySelectorAll("#timeline-edges .edge-path").length === 0);
+        check("legacy gap is visibly marked",
+          nodeEl("stage-prepare").classList.contains("node-legacy"));
+        check("legacy rows remain sequential without claimed causality",
+          rectOf("stage-prepare").top > rectOf("stage-plan").bottom - 1);
+        check("legacy completed elapsed freezes",
+          nodeCard("stage-prepare").textContent.includes("Elapsed: 1m 0s"));
+      },
+
+      async graph_selection() {
+        await ready();
+        selectNode("attempt-review-a1");
+        check("selecting history pins the view", !doc().getElementById("history-banner").hidden);
+        check("selected node detail is that attempt",
+          doc().getElementById("node-detail-title").textContent.includes("REVIEW"));
+        check("selected historical node has no Next", !doc().querySelector("#next-button"));
+        check("non-interactive historical node hides chat controls",
+          doc().getElementById("interaction").hidden);
+        check("selected node shows retained activity",
+          doc().getElementById("node-activity").textContent.length > 0);
+        await testState().refreshStatus();
+        check("pinned selection survives graph rerender",
+          testState().selectedNodeId === "attempt-review-a1" &&
+          !doc().getElementById("history-banner").hidden);
+        const card = nodeCard("attempt-review-a1");
+        const selection = doc().getSelection();
+        const range = doc().createRange();
+        range.selectNodeContents(card.querySelector(".node-label"));
+        selection.removeAllRanges();
+        selection.addRange(range);
+        const selectedText = selection.toString();
+        card.dispatchEvent(new (doc().defaultView.MouseEvent)("click", {
+          bubbles: true, detail: 1,
+        }));
+        await testState().refreshStatus();
+        check("timeline text remains selected after pointer release and status refresh",
+          Boolean(selectedText) && selection.toString() === selectedText && card.isConnected);
+        selection.removeAllRanges();
+        selectNode("placeholder-merge");
+        check("future placeholder is inspectable but not actionable",
+          doc().getElementById("node-detail-title").textContent.includes("MERGE") &&
+          !doc().querySelector("#next-button"));
+        click("return-current");
+        check("return restores the current view", doc().getElementById("history-banner").hidden);
+        check("current agent node still hides chat controls",
+          doc().getElementById("interaction").hidden);
+      },
+
+      async node_interaction_planner() {
+        await ready();
+        check("current planner shows the interaction area",
+          !doc().getElementById("interaction").hidden);
+        check("interaction is inside the right-hand node detail",
+          doc().getElementById("node-detail").contains(doc().getElementById("interaction")));
+        check("planner chat log is present",
+          doc().getElementById("chat-send").offsetParent !== null);
+        check("planner save visible", doc().getElementById("chat-save").offsetParent !== null);
+      },
+
+      async status_panel() {
+        await ready();
+        assertStatusCollapsed();
+        const panel = doc().getElementById("status-panel");
+        const timeline = doc().getElementById("timeline-scroll");
+        const beforeHeight = rect(timeline).height;
+        click("status-toggle");
+        await sleep(120);
+        check("status toggle expands", panel.classList.contains("expanded"));
+        check("expanded status exposes aria state",
+          doc().getElementById("status-toggle").getAttribute("aria-expanded") === "true");
+        check("expanded status is capped at a quarter of the viewport",
+          rect(panel).height <= win().innerHeight * 0.25 + 2);
+        check("timeline height is not consumed by the floating status",
+          Math.abs(rect(timeline).height - beforeHeight) < 3);
+        check("status body scrolls inside its cap",
+          getComputedStyle(doc().getElementById("status-body")).overflow === "auto");
+        click("status-toggle");
+        check("status toggle collapses again", panel.classList.contains("collapsed"));
+        assertWorkspaceLayout();
+        await setViewport(520, 800);
+        check("narrow layout keeps horizontal graph scrolling",
+          timeline.scrollWidth > timeline.clientWidth + 4);
+        check("narrow layout keeps the detail accessible below the graph",
+          rect(doc().getElementById("node-detail")).top >=
+          rect(doc().getElementById("timeline-wrap")).bottom - 1);
+      },
+
+      async watch_zero() {
+        await ready();
+        check("structured table exists", Boolean(testState().watchTable));
+        check("table has the exact nine watch columns",
+          JSON.stringify(testState().watchTable.columns) === JSON.stringify(
+            ["Agent", "Status", "Attempt", "Provider", "Model", "Elapsed",
+             "Last activity (local)", "Checks", "Output"]));
+        check("zero output is a real empty cell",
+          testState().watchTable.outputLines[0] === 0);
+        const cell = doc().querySelector("#watch-table td.output-cell");
+        check("zero output shows an explicit empty marker",
+          cell.textContent.includes("(no output)"));
+        check("zero output has no truncation marker",
+          !cell.querySelector(".output-marker"));
+        openOverlayOn(cell);
+        check("zero output overlay says no output",
+          doc().getElementById("output-overlay-text").textContent === "(no output)");
+        win().__orchTest.closeOutputOverlay();
+      },
+
+      async watch_five() {
+        await ready();
+        const cell = doc().querySelector("#watch-table td.output-cell");
+        check("multi-line output preview stays one compact visual line",
+          cell.querySelector(".output-preview").textContent.split("\n").length === 1);
+        check("multi-line output shows a compact marker",
+          cell.querySelectorAll(".output-marker").length === 1);
+        check("compact preview keeps recognized text through the fifth line",
+          cell.textContent.includes("working line 5"));
+        check("full console watch remains available",
+          doc().getElementById("status-text").textContent.includes("working line 5"));
+        openOverlayOn(cell);
+        check("overlay shows the complete permitted output",
+          doc().getElementById("output-overlay-text").textContent.includes("working line 5"));
+        win().__orchTest.closeOutputOverlay();
+      },
+
+      async watch_over() {
+        await ready();
+        const cell = doc().querySelector("#watch-table td.output-cell");
+        check("long output preview uses one compact visual line",
+          cell.getBoundingClientRect().height <= 24);
+        check("long output is marked as compacted for display",
+          cell.querySelectorAll(".output-marker").length === 1);
+        check("complete output line count is retained before browser truncation",
+          testState().watchTable.outputLines[0] === 8);
+        check("table has a second, empty-output row",
+          testState().watchTable.outputLines[1] === 0);
+        openOverlayOn(cell);
+        const overlay = doc().getElementById("output-overlay");
+        const overlayText = () => doc().getElementById("output-overlay-text").textContent;
+        const frozen = overlayText();
+        check("hover overlay shows all eight lines",
+          frozen.split("\n").length === 8 && frozen.includes("trace line 8"));
+        await testState().refreshStatus();
+        check("refresh cannot mutate the frozen overlay", overlayText() === frozen);
+        cell.dispatchEvent(new (win().MouseEvent)("mouseleave"));
+        overlay.dispatchEvent(new (win().MouseEvent)("mouseenter"));
+        await sleep(320);
+        check("pointer movement into the overlay keeps it open",
+          !overlay.hidden);
+        doc().dispatchEvent(new (win().KeyboardEvent)("keydown", { key: "Escape", bubbles: true }));
+        check("Escape closes the overlay", overlay.hidden);
+        openOverlayOn(cell);
+        check("reopening takes a fresh observation",
+          !doc().getElementById("output-overlay").hidden);
+        win().__orchTest.closeOutputOverlay();
+      },
+
+      async overlay_refresh() {
+        await ready();
+        const cell = doc().querySelector("#watch-table td.output-cell");
+        check("initial observation has eight lines", testState().watchTable.outputLines[0] === 8);
+        openOverlayOn(cell);
+        const overlay = doc().getElementById("output-overlay");
+        const frozen = overlay.textContent;
+        check("overlay starts from the first observation",
+          frozen.includes("trace line 8") && !frozen.includes("refresh observation"));
+        click("status-toggle");
+        click("refresh-toggle");
+        await waitFor(() => (counts()["status.get"] || 0) >= 3, 8000);
+        click("refresh-toggle");
+        await sleep(200);
+        check("table reflects a later observation",
+          testState().watchTable.outputLines[0] > 8 &&
+          doc().querySelector("#watch-table td.output-cell .output-marker").textContent
+            .includes("More"));
+        check("frozen overlay was not mutated by refresh",
+          overlay.textContent === frozen && !overlay.hidden);
+        check("refresh never advances the workflow",
+          (counts()["workflow.action"] || 0) === 0);
+        win().__orchTest.closeOutputOverlay();
+        openOverlayOn(doc().querySelector("#watch-table td.output-cell"));
+        check("reopened overlay uses the fresh observation",
+          doc().getElementById("output-overlay-text").textContent.includes("refresh observation"));
+        win().__orchTest.closeOutputOverlay();
+      },
+
+      async watch_unavailable() {
+        await ready();
+        check("legacy snapshot labels the watch table unavailable",
+          doc().getElementById("watch-preview").textContent.includes(
+            "structured watch table is unavailable"));
+        check("legacy snapshot keeps the console watch text",
+          doc().getElementById("status-text").textContent.includes("PREPARE"));
+        check("no invented table rows for a legacy snapshot",
+          !doc().querySelector("#watch-table"));
+      },
+
+      async elapsed_running() {
+        await ready();
+        testState().setNow("2026-11-16T00:02:05+00:00");
+        await testState().refreshStatus();
+        check("running elapsed derives from UTC start",
+          nodeCard("stage-prepare-1").textContent.includes("Elapsed: 2m 5s"));
+        check("completed elapsed is frozen",
+          nodeCard("attempt-review-a1").textContent.includes("Elapsed: 1m 0s"));
+        selectNode("stage-plan");
+        check("planner shows timestamps without elapsed",
+          nodeCard("stage-plan").textContent.includes("Planner timestamps only") &&
+          !nodeCard("stage-plan").textContent.includes("Elapsed:"));
+        check("missing start shows unavailable",
+          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
+            state: "running", started_at: null }) === "elapsed unavailable");
+        check("terminal node without completion shows unavailable",
+          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
+            state: "complete", started_at: "2026-11-16T00:00:00+00:00",
+            completed_at: null }) === "elapsed unavailable");
+        check("negative duration is never shown",
+          testState().describeElapsed({ id: "x", kind: "attempt", stage: "CODE",
+            state: "complete", started_at: "2026-11-16T00:02:00+00:00",
+            completed_at: "2026-11-16T00:01:00+00:00" }) === "elapsed unavailable");
+      },
+
+      async new_development() {
+        await ready();
+        click("new-development");
+        check("new view opens", !doc().getElementById("new-development-view").hidden);
+        click("pick-project");
+        await waitFor(() => doc().getElementById("project-path").textContent === "/tmp/project");
+        click("pick-requirement");
+        await waitFor(() => doc().getElementById("requirement-path").textContent.endsWith(".md"));
+        check("start enabled after both picks", !doc().getElementById("start-planning").disabled);
+        click("start-planning");
+        await waitFor(() => (counts()["development.create"] || 0) >= 1);
+        await waitFor(() => (counts()["conversation.start"] || 0) >= 1);
+        check("development tab exists", doc().querySelectorAll("#tab-bar button").length >= 1);
+        check("development view shown", !doc().getElementById("development-view").hidden);
+        setValue("chat-input", "first draft answer");
+        click("chat-save");
+        await waitFor(() => (counts()["answers.save"] || 0) === 1);
+        await waitFor(() => !doc().getElementById("save-notice").hidden);
+        check("save notice visible", !doc().getElementById("save-notice").hidden);
+        check("save notice says not approval", doc().getElementById("save-notice").textContent.includes("does not approve"));
+        setValue("chat-input", "answer delivered once");
+        click("chat-send");
+        await waitFor(() => (counts()["chat.send"] || 0) === 1);
+        await waitFor(() => doc().getElementById("chat-log").textContent.includes("answer delivered once"));
+        await waitFor(() => doc().getElementById("delivery-state").textContent.includes("delivery state"));
+        check("sent user text displayed", doc().getElementById("chat-log").textContent.includes("answer delivered once"));
+        check("delivery state visible", doc().getElementById("delivery-state").textContent.includes("delivery state"));
+        click("approval-button");
+        await waitFor(() => doc().getElementById("approval-button").textContent === "Exit Interaction");
+        check("approve becomes exit interaction", doc().getElementById("approval-button").textContent === "Exit Interaction");
+        click("approval-button");
+        await waitFor(() => (counts()["conversation.exit"] || 0) === 1);
+        await waitFor(() => doc().getElementById("delivery-state").textContent.includes("Graceful exit requested"));
+        check("graceful exit request recorded", doc().getElementById("delivery-state").textContent.includes("Graceful exit requested"));
+      },
+
+      async settings() {
+        await ready();
+        click("settings-button");
+        await waitFor(() => doc().querySelectorAll("#settings-roles tbody tr").length > 0);
+        await waitFor(() => testState().catalogs.codex && testState().catalogs.opencode);
+        check("settings shows roles", doc().querySelector("#settings-roles tbody tr td").textContent === "planner");
+        check("settings starts in display mode", doc().querySelector(".model-select").disabled);
+        click("settings-edit");
+        check("edit enables model dropdown", !doc().querySelector(".model-select").disabled);
+        check("catalog-backed options", doc().querySelector(".model-select option").value === "provider/model");
+        check("settings save enabled", !doc().getElementById("settings-save").disabled);
+        const reasoning = doc().querySelector(".reasoning-input");
+        reasoning.value = "low";
+        click("pick-archive");
+        await waitFor(() => doc().getElementById("settings-archive").textContent === "/tmp/archive-selected");
+        check("native archive picker used", (counts()["files.pick"] || 0) >= 1);
+        click("settings-save");
+        await waitFor(() => (counts()["settings.models.set"] || 0) === 1);
+        await waitFor(() => doc().getElementById("settings-edit").textContent === "Edit");
+        check("settings save sent", (counts()["settings.models.set"] || 0) === 1);
+        check("no popup on successful save", doc().getElementById("popup").hidden);
+        check("archive save sent from settings",
+          (counts()["settings.archive.set"] || 0) === 1);
+      },
+
+      async capability_failure() {
+        await ready();
+        click("settings-button");
+        await waitFor(() => !doc().getElementById("popup").hidden);
+        check("capability failure popup", doc().getElementById("popup-message").textContent.includes("capability_unavailable"));
+        click("popup-close");
+        check("popup dismisses", doc().getElementById("popup").hidden);
+        click("settings-edit");
+        check("failed catalog blocks settings save", doc().getElementById("settings-save").disabled);
+      },
+
+      async settings_archive_global() {
+        await ready();
+        click("new-development");
+        check("no development selected", testState().state.run === null);
+        click("settings-button");
+        await waitFor(() => doc().querySelectorAll("#settings-roles tbody tr").length > 0);
+        await waitFor(() => testState().catalogs.codex && testState().catalogs.opencode);
+        click("settings-edit");
+        click("pick-archive");
+        await waitFor(() => doc().getElementById("settings-archive").textContent === "/tmp/archive-selected");
+        click("settings-save");
+        await waitFor(() => (counts()["settings.archive.set"] || 0) === 1);
+        check("global save succeeds without a run entry",
+          doc().getElementById("popup").hidden);
+        const archiveRequest = lastRequest("settings.archive.set");
+        check("global save is not run-bound", archiveRequest.run_id === null);
+        check("global save has no target project", archiveRequest.params.target_project === null);
+        check("archive path displayed after save",
+          doc().getElementById("settings-archive").textContent === "/tmp/archive-selected");
+        click("settings-close");
+        click("settings-button");
+        await waitFor(() => (counts()["settings.get"] || 0) === 2);
+        await waitFor(() => doc().getElementById("settings-archive").textContent === "/tmp/archive-selected");
+        check("archive destination survives reload",
+          doc().getElementById("settings-archive").textContent === "/tmp/archive-selected");
+      },
+
+      async new_development_slug() {
+        await ready();
+        click("new-development");
+        click("pick-project");
+        await waitFor(() => doc().getElementById("project-path").textContent === "/tmp/project");
+        click("pick-requirement");
+        await waitFor(() => doc().getElementById("requirement-path").textContent.includes("_"));
+        check("numeric underscore filename stays untouched in the picker",
+          doc().getElementById("requirement-path").textContent.includes(
+            "20261026_redis_live_session_chart.md"));
+        click("start-planning");
+        await waitFor(() => !doc().getElementById("popup").hidden);
+        check("first attempt returns a typed error",
+          doc().getElementById("popup-message").textContent.includes("invalid_request"));
+        click("popup-close");
+        click("start-planning");
+        await waitFor(() => (counts()["development.create"] || 0) === 2);
+        await waitFor(() => (counts()["conversation.start"] || 0) === 1);
+        const requests = testState().lastRequests.filter(
+          (item) => item.operation === "development.create");
+        check("retry reuses the request identity",
+          requests[0].request_id === requests[1].request_id);
+        const params = requests[1].params;
+        check("slug is a valid hyphenated lowercase feature slug",
+          /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(params.slug));
+        check("numeric underscore basename becomes a hyphenated slug",
+          params.slug === "20261026-redis-live-session-chart");
+        check("original requirement path is unchanged",
+          params.requirement_path ===
+          "/home/example/project/feature_requirement/20261026_redis_live_session_chart.md");
+        check("original project root is unchanged", params.project_root === "/tmp/project");
+        check("creation is not run-bound", requests[1].run_id === null);
+        check("creation carries the registry revision",
+          requests[1].expected_revision === "registry:3");
+        check("a development run was created", testState().state.developments.length === 2);
+        check("development view shows the new slug",
+          doc().getElementById("development-title").textContent ===
+          "20261026-redis-live-session-chart");
+      },
+
+      async slug_collision() {
+        await ready();
+        click("new-development");
+        click("pick-project");
+        await waitFor(() => doc().getElementById("project-path").textContent === "/tmp/project");
+        click("pick-requirement");
+        await waitFor(() => doc().getElementById("requirement-path").textContent.includes("_"));
+        click("start-planning");
+        await waitFor(() => (counts()["development.create"] || 0) === 1);
+        const params = lastRequest("development.create").params;
+        check("collision gets a suffix",
+          params.slug === "20261026-redis-live-session-chart-2");
+        check("collision suffix keeps a valid slug",
+          /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(params.slug));
+        check("collision does not alter picked paths",
+          params.requirement_path.endsWith("20261026_redis_live_session_chart.md"));
+      },
+
+      async spine_failure() {
+        await ready();
+        const spine = testState().spineIds || [];
+        check("main spine excludes the failed dead-end branch",
+          spine.includes("attempt-review-a1") && !spine.includes("attempt-review-a2")
+          && !spine.includes("attempt-escalation"));
+        check("failed branch is right of the maintained spine",
+          rectOf("attempt-review-a2").left > rectOf("attempt-review-a1").right + 4);
+        check("failed escalation remains attached to its known predecessor",
+          rectOf("attempt-escalation").left > rectOf("attempt-review-a1").right + 4 &&
+          doc().querySelector(
+            '#timeline-edges .edge-path[data-from="attempt-review-a2"][data-to="attempt-escalation"]'));
+        check("connector from root to failed branch is drawn",
+          doc().querySelector(
+            '#timeline-edges .edge-path[data-from="stage-plan"][data-to="attempt-review-a2"]'));
+        check("failed branch is labelled off the main path",
+          nodeCard("attempt-review-a2").textContent.includes("Off main path"));
+        check("failed state keeps a text label",
+          nodeCard("attempt-review-a2").textContent.includes("failed"));
+        check("no fabricated successor is attached to the frontier",
+          !nodeCard("stage-prepare-1").textContent.includes("Forks to"));
+      },
+
+      async scroll_selection() {
+        await ready();
+        await setViewport(820, 560);
+        const scroll = doc().getElementById("timeline-scroll");
+        await sleep(120);
+        check("deep graph scrolls vertically", scroll.scrollHeight > scroll.clientHeight + 10);
+        check("parallel branches force horizontal scrolling",
+          scroll.scrollWidth > scroll.clientWidth + 10);
+        scroll.scrollTop = Math.min(260, scroll.scrollHeight - scroll.clientHeight);
+        scroll.scrollLeft = Math.min(80, scroll.scrollWidth - scroll.clientWidth);
+        const target = (testState().spineIds || [])[3];
+        selectNode(target);
+        const top = scroll.scrollTop;
+        const left = scroll.scrollLeft;
+        await testState().refreshStatus();
+        await sleep(60);
+        check("refresh preserves the timeline vertical viewport",
+          Math.abs(scroll.scrollTop - top) < 2);
+        check("refresh preserves the timeline horizontal viewport",
+          Math.abs(scroll.scrollLeft - left) < 2);
+        check("refresh preserves the selected historical node",
+          testState().selectedNodeId === target);
+        scroll.scrollTop = Math.min(200, scroll.scrollHeight - scroll.clientHeight);
+        selectNode((testState().spineIds || [])[2]);
+        check("selecting another node does not jump to the top",
+          scroll.scrollTop > 0);
+        click("return-current");
+        check("explicit return selects the current node",
+          testState().selectedNodeId === testState().status.current_node_id);
+      },
+
+      async node_output_viewer() {
+        await ready();
+        selectNode("attempt-review-a1");
+        const a1Button = doc().getElementById("node-output").querySelector(".output-open");
+        check("recorded output exposes a visible open action", Boolean(a1Button));
+        const scroll = doc().getElementById("timeline-scroll");
+        scroll.scrollTop = 40;
+        const before = scroll.scrollTop;
+        a1Button.click();
+        await waitFor(() => (counts()["node.output.read"] || 0) === 1);
+        const first = lastRequest("node.output.read");
+        check("output read is bound to the selected run", first.run_id === "run-1");
+        check("output read names the selected node",
+          first.params.node_id === "attempt-review-a1");
+        check("output read sends the recorded reference exactly",
+          first.params.document.path ===
+          "/tmp/orch-runs/run-1/round-1/handover/w03-attempt-a1.md");
+        await waitFor(() => doc().getElementById("node-output-content").textContent
+          .includes("w03-attempt-a1.md"));
+        check("viewer renders the historical attempt's own document",
+          doc().getElementById("node-output-content").textContent
+            .includes("w03-attempt-a1.md") &&
+          !doc().getElementById("node-output-content").textContent
+            .includes("w03-attempt-a2.md"));
+        check("viewer states the read is read-only",
+          doc().getElementById("node-output-meta").textContent.includes("read-only"));
+        check("opening output preserved the timeline viewport",
+          Math.abs(scroll.scrollTop - before) < 2);
+        selectNode("attempt-review-a2");
+        check("viewer closes when another node is selected",
+          doc().getElementById("node-output-viewer").hidden);
+        const a2Button = doc().getElementById("node-output").querySelector(".output-open");
+        a2Button.click();
+        await waitFor(() => (counts()["node.output.read"] || 0) === 2);
+        const second = lastRequest("node.output.read");
+        check("historical selection reads its own earlier attempt document",
+          second.params.document.path ===
+          "/tmp/orch-runs/run-1/round-1/handover/w03-attempt-a2.md" &&
+          second.params.node_id === "attempt-review-a2");
+        await waitFor(() => doc().getElementById("node-output-content").textContent
+          .includes("w03-attempt-a2.md"));
+        check("viewer shows the newly selected attempt's content",
+          doc().getElementById("node-output-content").textContent
+            .includes("w03-attempt-a2.md") &&
+          !doc().getElementById("node-output-content").textContent
+            .includes("w03-attempt-a1.md"));
+        selectNode("stage-plan");
+        check("a node without recorded output shows an explicit unavailable state",
+          doc().getElementById("node-output").textContent.includes("No recorded Markdown output"));
+      },
+
+      async node_output_error() {
+        await ready();
+        selectNode("attempt-review-a1");
+        doc().getElementById("node-output").querySelector(".output-open").click();
+        await waitFor(() => (counts()["node.output.read"] || 0) === 1);
+        await waitFor(() => !doc().getElementById("node-output-message").hidden);
+        const message = doc().getElementById("node-output-message").textContent;
+        check("missing, stale or unrecorded output is reported inline",
+          message.length > 0 && (
+            message.includes("missing") || message.includes("stale_document")
+            || message.includes("invalid_request")));
+        check("output error does not open a workflow-changing popup",
+          doc().getElementById("popup").hidden);
+        check("output error does not clear the timeline selection",
+          testState().selectedNodeId === "attempt-review-a1");
+      },
+
+      async plan_panel() {
+        await ready();
+        const heading = rect(doc().getElementById("development-heading"));
+        const button = rect(doc().getElementById("plan-action"));
+        const status = rect(doc().getElementById("development-status"));
+        check("approved-plan action sits on the development header line",
+          Math.abs(button.top - status.top) < 24 &&
+          button.right >= heading.right - 5);
+        await setViewport(520, 900);
+        await sleep(80);
+        const narrowHeading = rect(doc().getElementById("development-heading"));
+        const narrowButton = rect(doc().getElementById("plan-action"));
+        check("approved-plan action wraps accessibly on a narrow screen",
+          narrowButton.width > 0 && narrowButton.height > 0
+          && narrowButton.left >= narrowHeading.left - 1
+          && narrowButton.right <= win().innerWidth + 1);
+        await setViewport(1280, 900);
+        await sleep(80);
+        const planDocument = testState().status.plan_document;
+        const before = counts()["files.read"] || 0;
+        click("plan-action");
+        await sleep(120);
+        if (!planDocument) {
+          check("missing plan metadata makes no fallback read",
+            (counts()["files.read"] || 0) === before);
+          check("missing plan metadata is explained in place",
+            doc().getElementById("plan-message").textContent
+              .includes("No canonical plan reference"));
+          return;
+        }
+        await waitFor(() => (counts()["files.read"] || 0) === before + 1);
+        await waitFor(() => !doc().getElementById("plan-viewer").hidden);
+        const request = lastRequest("files.read");
+        check("plan read uses the status canonical path",
+          request.params.path === planDocument.document.path);
+        check("plan read never guesses the project-root plan",
+          request.params.path !==
+          `${testState().state.run.project_root}/plan.md`);
+        check("plan read is run-bound and read-only",
+          request.run_id === "run-1" && request.expected_revision === null);
+        check("plan viewer shows the canonical document",
+          !doc().getElementById("plan-viewer").hidden &&
+          doc().getElementById("plan-content").innerHTML.length > 0);
+        const label = doc().getElementById("plan-revision").textContent;
+        if (!planDocument.approved_sha256) {
+          check("unavailable approval identity is not labelled approved",
+            label.includes("Approval identity unavailable"));
+        } else if (planDocument.approved_sha256 === planDocument.document.sha256) {
+          check("matching hash is labelled the approved revision",
+            label.includes("Approved revision"));
+        } else {
+          check("different current content is labelled an unapproved draft",
+            label.includes("Current unapproved draft"));
+        }
+        check("plan viewer exposes the observed and approved hashes",
+          doc().getElementById("plan-path").textContent.includes("sha256") &&
+          doc().getElementById("plan-approval-hash").textContent.length > 0);
+        click("plan-close");
+        check("plan panel can be closed", doc().getElementById("plan-panel").hidden);
+      },
+
+      async plan_save() {
+        await ready();
+        click("plan-action");
+        await waitFor(() => !doc().getElementById("plan-viewer").hidden);
+        const observed = testState().state.plan.observed;
+        click("plan-edit");
+        setValue("plan-editor", "# Revised plan\n\nNew draft body.\n");
+        click("plan-save");
+        await waitFor(() => (counts()["files.save"] || 0) === 1);
+        const request = lastRequest("files.save");
+        check("plan save uses the observed document hash, never a zero hash",
+          request.params.expected_document_sha256 === observed.sha256 &&
+          request.params.expected_document_sha256 !== "0".repeat(64));
+        check("plan save keeps the canonical observed path",
+          request.params.path === observed.path);
+        await waitFor(() => doc().getElementById("plan-revision").textContent
+          .includes("Current unapproved draft")
+          || doc().getElementById("plan-revision").textContent
+            .includes("Approval identity unavailable"));
+        check("saving changed content never claims approval",
+          !doc().getElementById("plan-revision").textContent.includes("Approved revision"));
+        check("plan save does not approve execution", doc().getElementById("popup").hidden);
+      },
+
+      async plan_save_stale() {
+        await ready();
+        click("plan-action");
+        await waitFor(() => !doc().getElementById("plan-viewer").hidden);
+        const observed = testState().state.plan.observed;
+        click("plan-edit");
+        setValue("plan-editor", "# Stale edit\n");
+        click("plan-save");
+        await waitFor(() => (counts()["files.save"] || 0) === 1);
+        await waitFor(() => !doc().getElementById("plan-message").hidden);
+        check("stale save reports a typed conflict",
+          doc().getElementById("plan-message").textContent.includes("stale_document"));
+        check("stale save keeps the previously observed revision",
+          testState().state.plan.observed.sha256 === observed.sha256);
+        check("stale save never claims a new approved revision",
+          doc().getElementById("plan-revision").textContent
+            .includes("Approved revision") ||
+          doc().getElementById("plan-revision").textContent
+            .includes("Current unapproved draft"));
+      },
+
+      async status_compact() {
+        await ready();
+        for (const [width, height] of [[1440, 900], [1920, 1080]]) {
+          await setViewport(width, height);
+          const panel = doc().getElementById("status-panel");
+          if (panel.classList.contains("collapsed")) click("status-toggle");
+          await sleep(120);
+          const panelRect = rect(panel);
+          const body = doc().getElementById("status-body");
+          const rows = [...doc().querySelectorAll("#watch-table tbody tr")];
+          check(`status panel stays within a quarter viewport at ${width}x${height}`,
+            panelRect.height <= win().innerHeight * 0.25 + 3);
+          check(`complete roster is present at ${width}x${height}`, rows.length === 8);
+          let visible = true;
+          for (const row of rows) {
+            const rowRect = rect(row);
+            if (rowRect.top < rect(body).top - 1 || rowRect.bottom > rect(body).bottom + 1) {
+              visible = false;
+            }
+          }
+          check(`all agent rows are visible without scrolling at ${width}x${height}`,
+            visible && body.scrollHeight <= body.clientHeight + 2);
+          check(`long provider and model labels stay on one compact line at ${width}x${height}`,
+            rows.every((row) => rect(row).height <= 20)
+            && [...doc().querySelectorAll("#watch-table td.compact-cell")]
+              .every((cell) => cell.title.length > 0));
+          const compactCell = doc().querySelector("#watch-table td.output-cell");
+          check(`output preview is capped to one visual line at ${width}x${height}`,
+            rect(compactCell).height <= 20);
+          openOverlayOn(compactCell);
+          check(`overlay retains the full unbroken observation at ${width}x${height}`,
+            doc().getElementById("output-overlay-text").textContent.includes("unbroken-roster")
+            || doc().getElementById("output-overlay-text").textContent.length > 400);
+          check("overlay text remains selectable",
+            getComputedStyle(doc().getElementById("output-overlay-text")).userSelect === "text");
+          win().__orchTest.closeOutputOverlay();
+        }
+      },
+
+      async status_small() {
+        await ready();
+        await setViewport(1024, 600);
+        click("status-toggle");
+        await sleep(120);
+        const panel = doc().getElementById("status-panel");
+        const body = doc().getElementById("status-body");
+        const toggle = doc().getElementById("status-toggle");
+        check("short viewport grows the panel beyond the quarter cap",
+          rect(panel).height > win().innerHeight * 0.25);
+        check("grown panel remains bounded by the viewport",
+          rect(panel).height <= win().innerHeight - 16);
+        check("collapse control stays reachable at a short viewport",
+          rect(toggle).top >= 0 && rect(toggle).bottom <= win().innerHeight);
+        check("larger roster remains scrollable rather than silently clipped",
+          body.scrollHeight > body.clientHeight + 2);
+        check("all larger-roster rows exist in the table",
+          doc().querySelectorAll("#watch-table tbody tr").length === 40);
+        body.scrollTop = body.scrollHeight;
+        await sleep(60);
+        const rows = [...doc().querySelectorAll("#watch-table tbody tr")];
+        const last = rows[rows.length - 1];
+        check("the last agent row is reachable by scrolling",
+          rect(last).bottom <= rect(body).bottom + 2 &&
+          rect(last).top >= rect(body).top - 2);
+        check("timeline remains independently scrollable", [
+          "auto", "scroll"].includes(
+          getComputedStyle(doc().getElementById("timeline-scroll")).overflowY));
+        click("status-toggle");
+        check("grown panel can still be collapsed",
+          panel.classList.contains("collapsed") && rect(toggle).top >= 0);
+      },
+
+      async plan_two_developments() {
+        await ready();
+        const firstButton = doc().querySelector('[data-run-id="run-1"]');
+        const secondButton = doc().querySelector('[data-run-id="run-extra-1"]');
+        check("two developments are openable", Boolean(firstButton && secondButton));
+        secondButton.click();
+        await waitFor(() => testState().state.run
+          && testState().state.run.id === "run-extra-1");
+        await waitFor(() => testState().status
+          && testState().status.run.id === "run-extra-1");
+        await waitFor(() => doc().querySelectorAll("#timeline li.timeline-node").length > 0);
+        click("plan-action");
+        await waitFor(() => (counts()["files.read"] || 0) >= 1);
+        const second = lastRequest("files.read");
+        check("second development reads its own canonical plan",
+          second.params.path === "/tmp/orch-runs/run-extra-1/.plans/demo/plan.md");
+        await waitFor(() => !doc().getElementById("plan-viewer").hidden);
+        check("second development does not show the first plan",
+          doc().getElementById("plan-path").textContent
+            .includes("run-extra-1/.plans/demo/plan.md"));
+        firstButton.click();
+        await waitFor(() => testState().state.run
+          && testState().state.run.id === "run-1");
+        click("plan-action");
+        await waitFor(() => (counts()["files.read"] || 0) >= 2);
+        const first = lastRequest("files.read");
+        check("first development reads only its own canonical plan",
+          first.params.path === "/tmp/orch-runs/run-1/.plans/demo/plan.md");
+      },
+
+      async graph_tie_frontier() {
+        await ready();
+        check("equal-path fixture renders all evidenced nodes",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 6);
+        const state = testState();
+        check("equal-length paths break the tie by stable id order",
+          state.spineIds.includes("attempt-alpha-a1")
+          && !state.spineIds.includes("attempt-beta-b1"));
+        check("chosen equal-length alternative becomes the left spine",
+          rectOf("attempt-alpha-a1").left < rectOf("attempt-beta-b1").left);
+        check("unchosen equal alternative stays right of the spine",
+          rectOf("attempt-beta-b1").left > rectOf("attempt-alpha-a1").right + 4
+          && nodeEl("attempt-beta-b1").classList.contains("node-off-path"));
+        check("concurrent foreground picks the latest evidenced frontier",
+          state.primaryEndpointId === "stage-active-b");
+        check("other concurrent branch stays visible and labelled active",
+          nodeCard("stage-active-a").textContent.includes("Active parallel branch")
+          && !nodeCard("stage-active-a").textContent.includes("Forks to"));
+        check("concurrent branch stays right of the primary frontier",
+          rectOf("stage-active-a").left > rectOf("stage-active-b").right + 4);
+        assertNoNodeOverlap();
+        const lanes = JSON.stringify(state.laneById);
+        const spine = JSON.stringify(state.spineIds);
+        const endpoint = state.primaryEndpointId;
+        await testState().refreshStatus();
+        await sleep(80);
+        check("refresh keeps equal-path lane assignment deterministic",
+          JSON.stringify(state.laneById) === lanes
+          && JSON.stringify(state.spineIds) === spine
+          && state.primaryEndpointId === endpoint);
+        await setViewport(640, 900);
+        await sleep(80);
+        check("resize keeps equal-path lane assignment deterministic",
+          JSON.stringify(state.laneById) === lanes
+          && state.primaryEndpointId === endpoint);
+        await setViewport(1280, 900);
+        await sleep(80);
+        check("wide resize preserves the same spine and endpoint",
+          JSON.stringify(state.spineIds) === spine
+          && state.primaryEndpointId === endpoint);
+      },
+
+      async graph_dense() {
+        await ready();
+        const routing = testState().edgeRouting;
+        const evidence = testState().status.nodes.reduce(
+          (total, node) => total + (node.predecessor_ids || []).length, 0);
+        check("dense graph renders every evidenced connection",
+          testState().edgeCount === evidence);
+        assertMeasuredEdges(evidence);
+        check("dense graph includes a long edge spanning several ranks",
+          routing.edges.some((edge) => edge.from === "stage-plan"
+            && edge.to === "attempt-review-long"));
+        check("dense graph exercises routed crossings",
+          routing.crossings.length > 0 && routing.bridgeCount === routing.crossings.length);
+        check("retry and failed branches stay visible and connected",
+          Boolean(doc().querySelector('[data-node-id="attempt-a2-retry"]'))
+          && Boolean(doc().querySelector(
+            '#timeline-edges .edge-path[data-from="attempt-a2"][data-to="attempt-a2-retry"]')));
+        const lanes = JSON.stringify(routing.edges.map(
+          (edge) => [edge.from, edge.to, edge.gutterX, edge.outTrackY, edge.inTrackY]));
+        selectNode("attempt-a2");
+        check("selection never changes lane or port policy",
+          JSON.stringify(testState().edgeRouting.edges.map(
+            (edge) => [edge.from, edge.to, edge.gutterX, edge.outTrackY, edge.inTrackY])) === lanes);
+        await testState().refreshStatus();
+        await sleep(80);
+        check("refresh preserves every routed edge and track",
+          JSON.stringify(testState().edgeRouting.edges.map(
+            (edge) => [edge.from, edge.to, edge.gutterX, edge.outTrackY, edge.inTrackY])) === lanes);
+        await setViewport(640, 900);
+        await sleep(80);
+        assertMeasuredEdges(evidence);
+        check("narrow resize keeps the same routing policy",
+          JSON.stringify(testState().edgeRouting.edges.map(
+            (edge) => [edge.from, edge.to, edge.gutterX, edge.outTrackY, edge.inTrackY])) === lanes);
+        await setViewport(1280, 900);
+        await sleep(80);
+        assertMeasuredEdges(evidence);
+        check("wide resize keeps every arrowhead and connector",
+          testState().arrowCount === evidence);
+        const scroll = doc().getElementById("timeline-scroll");
+        scroll.scrollTop = Math.min(120, scroll.scrollHeight - scroll.clientHeight);
+        const top = scroll.scrollTop;
+        await testState().refreshStatus();
+        check("scrolling with frequent rewrites keeps the viewport",
+          Math.abs(scroll.scrollTop - top) < 2);
+      },
+
+      async graph_obstacle() {
+        await ready();
+        const routing = testState().edgeRouting;
+        const evidence = testState().status.nodes.reduce(
+          (total, node) => total + (node.predecessor_ids || []).length, 0);
+        assertMeasuredEdges(evidence);
+        const longEdge = routing.edges.find((edge) => edge.to === "stage-side-deep"
+          && edge.from === "stage-side-entry");
+        check("side entry routes around the spine instead of through it", Boolean(longEdge));
+        check("deep join edge avoids intervening node bodies",
+          routing.edges.every((edge) => {
+            const source = routing.boxes[edge.from];
+            const target = routing.boxes[edge.to];
+            return edge.start.y === source.top + source.height
+              && edge.end.y === target.top - 4;
+          }));
+        check("side branch stays right of the maintained spine",
+          rectOf("stage-side-entry").left > rectOf("stage-main-0").right + 4);
+        check("side deep node converges on the final join",
+          rectOf("stage-final").top >= Math.max(
+            rectOf("stage-main-2").bottom, rectOf("stage-side-deep").bottom));
+      },
+
+      async routing_review_merge() {
+        await ready();
+        const routing = testState().edgeRouting;
+        const evidence = testState().status.nodes.reduce(
+          (total, node) => total + (node.predecessor_ids || []).length, 0);
+        assertMeasuredEdges(evidence);
+        const find = (from, to) => routing.edges.find(
+          (edge) => edge.from === from && edge.to === to);
+        const upstream = find("stage-upstream", "stage-review");
+        check("aligned upstream to REVIEW takes one direct segment",
+          upstream && upstream.kind === "direct" && upstream.bendCount === 0);
+        const codeEdge = find("stage-review", "attempt-code");
+        const docsEdge = find("stage-review", "attempt-docs");
+        check("REVIEW forks to both reviewers without detours",
+          codeEdge && docsEdge && ["local", "direct"].includes(codeEdge.kind)
+          && ["local", "direct"].includes(docsEdge.kind) && codeEdge.bendCount <= 2
+          && docsEdge.bendCount <= 2);
+        const codeMerge = find("attempt-code", "stage-merge");
+        const docsMerge = find("attempt-docs", "stage-merge");
+        check("two reviewer inputs reach MERGE on distinct arrival arrows",
+          codeMerge && docsMerge
+          && (routing.arrivalPorts["stage-merge"] || []).length === 2
+          && Math.abs(codeMerge.end.x - docsMerge.end.x) > 8);
+        check("MERGE inputs stay short and locally traceable",
+          codeMerge && docsMerge
+          && Math.abs(codeMerge.length - (
+            Math.abs(codeMerge.end.x - codeMerge.start.x)
+            + Math.abs(codeMerge.end.y - codeMerge.start.y))) < 3
+          && Math.abs(docsMerge.length - (
+            Math.abs(docsMerge.end.x - docsMerge.start.x)
+            + Math.abs(docsMerge.end.y - docsMerge.start.y))) < 3);
+        const notify = find("stage-merge", "stage-notify");
+        check("MERGE to NOTIFY avoids a left gutter U-turn",
+          notify && notify.kind !== "gutter" && notify.gutterX === null
+          && notify.bendCount <= 2);
+        check("clear local paths never travel through a gutter",
+          routing.edges.every((edge) => edge.kind === "gutter"
+            || edge.kind === "long" || edge.gutterX === null));
+        check("recorded investigator branch remains attached",
+          Boolean(find("stage-review", "attempt-investigate")));
+        const canvas = routing.canvas;
+        check("routed bounds stay inside the scrollable canvas",
+          routing.edges.every((edge) => edge.segments.every(
+            (segment) => Math.min(segment.x1, segment.x2) >= 0
+              && Math.max(segment.x1, segment.x2) <= canvas.width
+              && Math.min(segment.y1, segment.y2) >= 0
+              && Math.max(segment.y1, segment.y2) <= canvas.height)));
+        const scroll = doc().getElementById("timeline-scroll");
+        const left = scroll.scrollLeft;
+        const top = scroll.scrollTop;
+        const traceable = routing.edges.find(
+          (edge) => edge.kind === "gutter" || edge.kind === "long")
+          || routing.edges[0];
+        const path = doc().querySelector(
+          `#timeline-edges .edge-path[data-from="${traceable.from}"][data-to="${traceable.to}"]`);
+        path.focus();
+        check("edge tracing emphasises its source and target",
+          path.classList.contains("edge-trace")
+          && doc().querySelector(`[data-node-id="${traceable.from}"] .node-trace`)
+          && doc().querySelector(`[data-node-id="${traceable.to}"] .node-trace`));
+        check("edge tracing never recenters the timeline",
+          Math.abs(scroll.scrollLeft - left) < 2
+          && Math.abs(scroll.scrollTop - top) < 2);
+        path.blur();
+        check("edge tracing releases its emphasis",
+          !path.classList.contains("edge-trace"));
+        selectNode("attempt-code");
+        check("selection keeps the local route policy",
+          JSON.stringify(testState().edgeRouting.edges.map(
+            (edge) => [edge.from, edge.to, edge.kind, edge.bendCount])) ===
+          JSON.stringify(routing.edges.map(
+            (edge) => [edge.from, edge.to, edge.kind, edge.bendCount])));
+      },
+
+      async feedback_recovery() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        check("recovery starts from the canonical saved version",
+          testState().feedback.latestVersion === 1
+          && testState().feedback.externalChange === false);
+        setValue("feedback-editor", "draft before the external edit");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        check("initial save records version two",
+          testState().lastFeedbackSave.version === 2
+          && testState().lastFeedbackSave.priorVersion === 1);
+        click("feedback-reload");
+        await waitFor(() => testState().feedback
+          && testState().feedback.externalChange === true);
+        const observation = testState().feedback;
+        check("reload refreshes the hash even when no answer matches",
+          observation.document
+          && observation.document.sha256 !== testState().lastFeedbackSave.expectedHash
+          && observation.answer === null);
+        check("reload keeps the latest saved version independent of the hash",
+          observation.latestVersion === 2);
+        check("external canonical text is shown without a false saved answer",
+          doc().getElementById("feedback-editor").value.includes("external")
+          && doc().getElementById("feedback-delivery").textContent
+            .includes("externally edited"));
+        check("reload does not create a saved version",
+          (counts()["feedback.save"] || 0) === 1);
+        setValue("feedback-editor", "recovered after external edit");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave.version === 3);
+        const recovered = testState().lastFeedbackSave;
+        check("save after recovery uses the refreshed hash and prior version",
+          recovered.expectedHash === observation.document.sha256
+          && recovered.priorVersion === 2);
+        check("save after recovery does not claim submission or acceptance",
+          recovered.delivery === "saved");
+        click("feedback-send");
+        await waitFor(() => testState().lastFeedbackSubmit);
+        check("Send after recovery submits the exact new version once",
+          testState().lastFeedbackSubmit.version === 3
+          && testState().lastFeedbackSubmit.answerVersion === 3
+          && (counts()["feedback.submit"] || 0) === 1);
+        check("recovery actions never approve or advance the workflow",
+          (counts()["workflow.action"] || 0) === 0
+          && (counts()["conversation.finish_planning"] || 0) === 0);
+      },
+
+      async feedback_external_conflict() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "saved base before the external edit");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        click("feedback-reload");
+        await waitFor(() => testState().feedback
+          && testState().feedback.externalChange === true);
+        check("external bytes are observed without a matching answer",
+          testState().feedback.externalChange === true
+          && testState().feedback.answer === null);
+        setValue("feedback-editor", "my unsaved local draft");
+        click("feedback-reload");
+        await waitFor(() => (counts()["feedback.get"] || 0) >= 3);
+        await sleep(120);
+        check("reload retains a dirty draft instead of overwriting it",
+          doc().getElementById("feedback-editor").value
+            === "my unsaved local draft");
+        check("external divergence offers an explicit keep or replace choice",
+          !doc().getElementById("feedback-conflict").hidden
+          && !doc().getElementById("feedback-keep-draft").disabled
+          && !doc().getElementById("feedback-replace-canonical").disabled);
+        click("feedback-keep-draft");
+        check("keeping the draft closes the conflict without discarding text",
+          doc().getElementById("feedback-conflict").hidden
+          && doc().getElementById("feedback-editor").value
+            === "my unsaved local draft");
+        setValue("feedback-editor", "draft to be replaced");
+        click("feedback-reload");
+        await waitFor(() => !doc().getElementById("feedback-conflict").hidden);
+        click("feedback-replace-canonical");
+        check("replacing with canonical preserves recoverable draft history",
+          doc().getElementById("feedback-editor").value
+            === testState().feedback.text
+          && testState().feedback.draft.history === 1
+          && !doc().getElementById("feedback-restore-draft").hidden);
+        click("feedback-restore-draft");
+        check("the replaced draft can be restored against the new base",
+          doc().getElementById("feedback-editor").value
+            === "draft to be replaced");
+        check("conflict handling never saves or approves automatically",
+          (counts()["feedback.save"] || 0) === 1
+          && (counts()["workflow.action"] || 0) === 0);
+      },
+
+      async feedback_legacy_metadata() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        check("legacy metadata is reported as unknown, not version zero",
+          testState().feedback.latestVersion === null
+          && testState().feedback.versionKnown === false
+          && testState().feedback.answer === null);
+        check("legacy unknown version blocks a null-version retry",
+          doc().getElementById("feedback-save").disabled
+          && doc().getElementById("feedback-send").disabled
+          && doc().getElementById("feedback-notice").textContent
+            .includes("no latest saved version"));
+        click("feedback-save");
+        await sleep(120);
+        check("no save is attempted for unknown legacy metadata",
+          (counts()["feedback.save"] || 0) === 0);
+      },
+
+      async feedback_gate() {
+        await ready();
+        const gateId = testState().status.testing_feedback.context.node_id;
+        const context = testState().status.testing_feedback.context;
+        check("current human-test node is selected",
+          testState().selectedNodeId === gateId);
+        check("gate node says it is awaiting human testing",
+          nodeCard(gateId).textContent.includes("awaiting human testing"));
+        check("testing feedback panel is visible",
+          !doc().getElementById("feedback-panel").hidden
+          && !doc().getElementById("interaction").hidden);
+        check("planner chat controls are not offered at the human-test gate",
+          doc().getElementById("planner-panel").hidden
+          && doc().getElementById("approval-button").offsetParent === null);
+        check("no Next button appears at the human-test gate",
+          !doc().querySelector("#next-button"));
+        await waitFor(() => testState().feedback);
+        const read = lastRequest("feedback.get");
+        check("feedback read is bound to the selected run",
+          read.run_id === "run-1" && read.expected_revision === null);
+        check("feedback read sends the exact status gate identity",
+          read.params.context.node_id === context.node_id
+          && read.params.context.visit_id === context.visit_id
+          && read.params.context.candidate_sha === context.candidate_sha
+          && read.params.context.cycle === context.cycle);
+        check("editor loads the full canonical feedback document",
+          doc().getElementById("feedback-editor").value.includes("first line")
+          && doc().getElementById("feedback-editor").value.includes("second line"));
+        check("delivery label distinguishes saved from submitted and accepted",
+          doc().getElementById("feedback-delivery").textContent.includes("delivery saved")
+          && !doc().getElementById("feedback-delivery").textContent.includes("delivery submitted"));
+
+        selectNode("node-notify-old");
+        check("historical NOTIFY visit hides active controls",
+          doc().getElementById("interaction").hidden);
+        check("historical NOTIFY visit is labelled read-only",
+          !doc().getElementById("feedback-history-note").hidden
+          && doc().getElementById("feedback-history-note").textContent.includes("Historical NOTIFY"));
+        check("historical NOTIFY visit keeps no Next or Approve",
+          !doc().querySelector("#next-button")
+          && doc().getElementById("approval-button").offsetParent === null);
+        selectNode(gateId);
+        check("returning to the gate restores the feedback editor",
+          !doc().getElementById("feedback-panel").hidden);
+
+        setValue("feedback-editor", "unsaved draft wording\n\nsecond paragraph");
+        selectNode("node-notify-old");
+        selectNode(gateId);
+        check("unsaved draft survives selection away and back",
+          doc().getElementById("feedback-editor").value
+            === "unsaved draft wording\n\nsecond paragraph");
+        await testState().refreshStatus();
+        await sleep(80);
+        check("auto refresh never overwrites the unsaved draft",
+          doc().getElementById("feedback-editor").value
+            === "unsaved draft wording\n\nsecond paragraph");
+
+        click("feedback-save");
+        await waitFor(() => (counts()["feedback.save"] || 0) === 1);
+        await waitFor(() => testState().lastFeedbackSave);
+        const save = testState().lastFeedbackSave;
+        check("first save uses the observed canonical hash and prior version",
+          save.expectedHash === testState().status.testing_feedback.document.sha256
+          && save.priorVersion === 1);
+        check("save reports a saved version, not submission or acceptance",
+          save.delivery === "saved"
+          && doc().getElementById("feedback-delivery").textContent.includes("delivery saved")
+          && !doc().getElementById("feedback-delivery").textContent.includes("delivery submitted"));
+        check("save did not call approval or advance the workflow",
+          (counts()["workflow.action"] || 0) === 0);
+
+        setValue("feedback-editor", "corrected wording\n\nthird paragraph");
+        click("feedback-send");
+        await waitFor(() => (counts()["feedback.submit"] || 0) === 1);
+        await waitFor(() => testState().lastFeedbackSubmit);
+        const start = lastRequest("conversation.start");
+        const submit = lastRequest("feedback.submit");
+        const savedForSend = testState().lastFeedbackSave;
+        check("Send first saves changed text before submitting",
+          (counts()["feedback.save"] || 0) === 2);
+        check("Send uses a testing-feedback purpose conversation with the gate context",
+          start.params.purpose === "testing_feedback"
+          && start.params.feedback_context.node_id === context.node_id
+          && start.params.feedback_context.visit_id === context.visit_id);
+        check("submit carries the exact durable saved version and conversation",
+          submit.params.answer_version === savedForSend.version
+          && submit.params.conversation_id === testState().lastFeedbackSubmit.conversation);
+        check("submitted feedback is labelled submitted but not accepted",
+          testState().lastFeedbackSubmit.delivery === "submitted"
+          && doc().getElementById("feedback-delivery").textContent.includes("delivery submitted")
+          && doc().getElementById("feedback-notice").textContent.includes("not accepted"));
+        check("feedback actions never approve, accept, advance or dispatch",
+          (counts()["workflow.action"] || 0) === 0
+          && (counts()["conversation.finish_planning"] || 0) === 0);
+        check("editor keeps the submitted text visible",
+          doc().getElementById("feedback-editor").value.includes("corrected wording"));
+      },
+
+      async routing_retained_history() {
+        await ready();
+        const r = testState().edgeRouting;
+        check("retained history has every original node", Object.keys(r.boxes).length === 115);
+        check("main spine does not reserve gutters for every historical edge",
+          Math.min(...Object.values(r.boxes).map((box) => box.left)) < 200);
+        const notifyFork = r.edges.filter((edge) => edge.from === "stage-notify-13");
+        check("NOTIFY planner and worker branches do not cross",
+          notifyFork.length === 5 && notifyFork.every((edge) => edge.bridges.length === 0));
+        check("NOTIFY investigator branch stays straight",
+          notifyFork.some((edge) => edge.to === "attempt-investigator-3-1"
+            && edge.bendCount === 0));
+        const checkReview = r.edges.find((edge) => edge.from === "stage-check-26"
+          && edge.to === "stage-review-27");
+        const checkInterruption = r.edges.find((edge) => edge.from === "stage-check-26"
+          && edge.to === "interruption-4004");
+        check("CHECK to REVIEW runs straight without crossing its interruption branch",
+          checkReview?.bendCount === 0 && checkReview.bridges.length === 0
+          && checkInterruption?.start.x > checkReview.start.x
+          && checkInterruption.bridges.length === 0);
+        const reviewerMerge = r.edges.find((edge) => edge.from === "attempt-review-code-7-7"
+          && edge.to === "stage-merge-28");
+        check("code review seven exits straight into MERGE",
+          reviewerMerge?.bendCount === 0 && reviewerMerge.start.x === reviewerMerge.end.x);
+        const review = r.boxes["stage-review-19"];
+        const code = r.boxes["attempt-review-code-5-5"];
+        const docs = r.boxes["attempt-review-docs-5-5"];
+        check("both current reviewers follow their actual stage row",
+          code.top > review.top && code.top === docs.top);
+        const edge = r.edges.find((edge) => edge.from === "attempt-review-code-5-5"
+          && edge.to === "stage-merge-20");
+        check("current reviewer joins locally instead of across old history",
+          edge && edge.kind !== "gutter" && edge.bendCount <= 2);
+        const w02 = r.edges.find((edge) => edge.from === "attempt-w02-3-3"
+          && edge.to === "stage-check-10");
+        check("cross-cycle worker input stays traceable in its necessary gutter",
+          w02 && w02.bendCount <= 4 && w02.gutterX > w02.start.x);
+        const retry = r.edges.filter((edge) => edge.from === "attempt-w01-3-3");
+        check("W02 departure stays clear of both W01 branches",
+          retry.length === 2 && retry.every((edge) => !edge.bridges.some(
+            (bridge) => bridge.y === w02?.outTrackY))
+          && w02?.segments[1].x1 === w02?.start.x
+          && w02?.segments[1].x2 > w02?.segments[1].x1);
+        const mergePorts = r.arrivalPorts["stage-merge-20"] || [];
+        check("MERGE join keeps distinct arrival arrows for both reviewers",
+          mergePorts.length === 2 && Math.abs(mergePorts[0] - mergePorts[1]) > 8);
+        const checkSources = ["attempt-w01-3-8", "attempt-w02-3-3",
+          "attempt-w03-3-3", "attempt-w04-3-4"];
+        const checkJoin = checkSources.map((from) => r.edges.find(
+          (edge) => edge.from === from && edge.to === "stage-check-10"));
+        check("CHECK join keeps all four recorded predecessors",
+          checkJoin.every(Boolean) && checkJoin.length === 4);
+        check("CHECK join keeps four distinct arrival arrows",
+          (r.arrivalPorts["stage-check-10"] || []).length === 4
+          && doc().querySelectorAll(
+            '#timeline-edges .edge-path[data-to="stage-check-10"][marker-end]').length === 4);
+        const checkHorizontals = [];
+        for (const edge of checkJoin) {
+          for (const segment of edge.segments) {
+            if (!segment.vertical) checkHorizontals.push(segment.y1);
+          }
+        }
+        const orderedHorizontals = [...checkHorizontals].sort((a, b) => a - b);
+        let horizontalsDistinct = checkHorizontals.length === 4;
+        for (let index = 1; index < orderedHorizontals.length; index += 1) {
+          if (orderedHorizontals[index] - orderedHorizontals[index - 1] < 12) {
+            horizontalsDistinct = false;
+          }
+        }
+        check("CHECK join horizontals never share a track",
+          horizontalsDistinct);
+        const finalStubCrossed = (edge) => edge.bridges.some(
+          (bridge) => Math.abs(bridge.x - edge.end.x) < 1);
+        check("CHECK arrivals never cut across a peer arrival stub",
+          checkJoin.every((edge) => !finalStubCrossed(edge)));
+        const segmentsCross = (vertical, horizontal) => {
+          const left = Math.min(horizontal.x1, horizontal.x2);
+          const right = Math.max(horizontal.x1, horizontal.x2);
+          const low = Math.min(vertical.y1, vertical.y2);
+          const high = Math.max(vertical.y1, vertical.y2);
+          return vertical.x1 > left + 1 && vertical.x1 < right - 1
+            && horizontal.y1 > low + 4 && horizontal.y1 < high - 4;
+        };
+        let joinCrossings = 0;
+        for (let left = 0; left < checkJoin.length; left += 1) {
+          for (let right = left + 1; right < checkJoin.length; right += 1) {
+            for (const vertical of checkJoin[left].segments.filter(
+              (segment) => segment.vertical)) {
+              for (const horizontal of checkJoin[right].segments.filter(
+                (segment) => !segment.vertical)) {
+                if (segmentsCross(vertical, horizontal)) joinCrossings += 1;
+              }
+            }
+            for (const vertical of checkJoin[right].segments.filter(
+              (segment) => segment.vertical)) {
+              for (const horizontal of checkJoin[left].segments.filter(
+                (segment) => !segment.vertical)) {
+                if (segmentsCross(vertical, horizontal)) joinCrossings += 1;
+              }
+            }
+          }
+        }
+        check("CHECK join members never cross each other",
+          joinCrossings === 0);
+        assertNoNodeOverlap();
+        assertMeasuredEdges(testState().status.nodes.reduce(
+          (n, node) => n + (node.predecessor_ids || []).length, 0));
+        const signature = () => JSON.stringify(testState().edgeRouting.edges.map(
+          (item) => [item.from, item.to, item.kind, item.bendCount, item.gutterX]));
+        const before = signature();
+        const scroll = doc().getElementById("timeline-scroll");
+        selectNode("attempt-review-code-5-5");
+        check("selecting the repaired reviewer keeps the route policy",
+          signature() === before);
+        check("selecting history pins the view",
+          !doc().getElementById("history-banner").hidden);
+        const top = scroll.scrollTop;
+        const left = scroll.scrollLeft;
+        await testState().refreshStatus();
+        await sleep(80);
+        check("refresh preserves the timeline viewport",
+          Math.abs(scroll.scrollTop - top) < 2
+          && Math.abs(scroll.scrollLeft - left) < 2);
+        check("refresh preserves the repaired route policy",
+          signature() === before);
+        click("return-current");
+        await setViewport(640, 900);
+        check("narrow layout keeps every retained node",
+          doc().querySelectorAll("#timeline li.timeline-node").length === 115);
+        check("narrow layout keeps horizontal scrolling instead of flattening causality",
+          scroll.scrollWidth > scroll.clientWidth + 4);
+        assertMeasuredEdges(testState().status.nodes.reduce(
+          (n, node) => n + (node.predecessor_ids || []).length, 0));
+        check("narrow resize keeps the repaired route policy",
+          signature() === before);
+        await setViewport(1280, 900);
+        check("wide resize restores the repaired route policy",
+          signature() === before);
+        win().__manualRoutingMeasurements = testState().edgeRouting;
+      },
+
+      async routing_cycle7_reported() {
+        await ready();
+        const routing = testState().edgeRouting;
+        const evidence = testState().status.nodes.reduce(
+          (total, node) => total + (node.predecessor_ids || []).length, 0);
+        assertMeasuredEdges(evidence);
+        const find = (from, to) => routing.edges.find(
+          (edge) => edge.from === from && edge.to === to);
+        const reported = [
+          ["stage-upstream", "stage-review"],
+          ["stage-review", "attempt-code"],
+          ["stage-review", "attempt-docs"],
+          ["attempt-code", "stage-merge"],
+          ["attempt-docs", "stage-merge"],
+          ["stage-merge", "stage-notify"],
+        ];
+        const edges = reported.map(([from, to]) => find(from, to));
+        check("every reported cycle-seven relationship is present", edges.every(Boolean));
+        const manhattan = (edge) => Math.abs(edge.end.x - edge.start.x)
+          + Math.abs(edge.end.y - edge.start.y);
+        check("reported fork and join relationships never travel through a gutter",
+          edges.every((edge) => edge.kind !== "gutter" && edge.gutterX === null));
+        check("reported local relationships stay short and traceable",
+          edges.every((edge) => edge.bendCount <= 2
+            && Math.abs(edge.length - manhattan(edge)) < 3));
+        check("no reported relationship turns left of its own endpoints",
+          edges.every((edge) => edge.segments.every((segment) => {
+            const ownLeft = Math.min(edge.start.x, edge.end.x) - 8;
+            return Math.min(segment.x1, segment.x2) >= ownLeft;
+          })));
+        const notifyEdge = find("stage-merge", "stage-notify");
+        const notifySpan = notifyEdge.segments.reduce((widest, segment) => {
+          if (Math.abs(segment.y1 - segment.y2) < 0.5) {
+            return Math.max(widest, Math.abs(segment.x2 - segment.x1));
+          }
+          return widest;
+        }, 0);
+        check("MERGE to NOTIFY has no left-viewport U-turn",
+          notifyEdge.kind !== "gutter" && notifySpan < 40);
+        const mergeArrows = [...doc().querySelectorAll(
+          '#timeline-edges .edge-path[data-to="stage-merge"][marker-end]')];
+        const mergeSources = new Set(mergeArrows.map(
+          (path) => path.getAttribute("data-from")));
+        check("both reviewers reach MERGE on their own visible arrowhead",
+          mergeArrows.length === 2 && mergeSources.size === 2);
+        const investigator = find("stage-review", "attempt-investigate");
+        check("recorded investigator branch remains attached and directed",
+          Boolean(investigator) && investigator.kind !== "gutter"
+          && Boolean(doc().querySelector(
+            '#timeline-edges .edge-path[data-from="stage-review"][data-to="attempt-investigate"]')));
+
+        const signature = () => JSON.stringify(testState().edgeRouting.edges.map(
+          (edge) => [edge.from, edge.to, edge.kind, edge.bendCount, edge.gutterX]));
+        const before = signature();
+        const scroll = doc().getElementById("timeline-scroll");
+        scroll.scrollLeft = 0;
+        await sleep(80);
+        check("reported graph keeps connectors visible at the scroll origin",
+          doc().querySelectorAll("#timeline-edges .edge-path").length === evidence);
+        scroll.scrollLeft = Math.max(0, scroll.scrollWidth - scroll.clientWidth);
+        await sleep(80);
+        check("reported graph keeps every arrowhead after horizontal scrolling",
+          doc().querySelectorAll("#timeline-edges .edge-path[marker-end]").length === evidence);
+        selectNode("attempt-code");
+        check("selection does not change the reported route policy",
+          signature() === before);
+        await testState().refreshStatus();
+        await sleep(80);
+        check("refresh does not change the reported route policy",
+          signature() === before);
+        await setViewport(640, 900);
+        assertMeasuredEdges(evidence);
+        check("narrow resize keeps the reported route policy",
+          signature() === before);
+        const canvas = testState().edgeRouting.canvas;
+        check("reported routes and arrowheads stay inside the scrollable canvas",
+          testState().edgeRouting.edges.every((edge) => edge.segments.every(
+            (segment) => Math.min(segment.x1, segment.x2) >= 0
+              && Math.max(segment.x1, segment.x2) <= canvas.width
+              && Math.min(segment.y1, segment.y2) >= 0
+              && Math.max(segment.y1, segment.y2) <= canvas.height)));
+        await setViewport(1280, 900);
+        check("wide resize restores the same reported route policy",
+          signature() === before);
+      },
+
+      async feedback_authority_sequence() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        check("initial browser authority matches the status observation",
+          testState().state.revision === "run:run-1:7"
+          && testState().state.authorityRunId === "run-1");
+        setValue("feedback-editor", "authority sequence version one");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        const firstSave = testState().lastFeedbackSave;
+        check("first save request uses the observed pre-save authority",
+          lastRequest("feedback.save").expected_revision === "run:run-1:7");
+        check("first save applies its post-effect authority before returning",
+          testState().state.revision === "run:run-1:8"
+          && firstSave.delivery === "saved");
+        click("feedback-send");
+        await waitFor(() => testState().lastFeedbackSubmit);
+        const start = lastRequest("conversation.start");
+        const submit = lastRequest("feedback.submit");
+        check("Send awaits conversation startup authority before submitting",
+          start.expected_revision === "run:run-1:8"
+          && submit.expected_revision === "run:run-1:9");
+        check("startup cannot stale its own first Send",
+          testState().lastFeedbackError === undefined
+          && (counts()["feedback.submit"] || 0) === 1);
+        check("Send submits exactly the durable saved version once",
+          submit.params.answer_version === firstSave.version
+          && testState().lastFeedbackSubmit.version === firstSave.version
+          && (counts()["feedback.save"] || 0) === 1);
+        setValue("feedback-editor", "authority sequence version two");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave.version === firstSave.version + 1);
+        const secondSave = testState().lastFeedbackSave;
+        check("save after Send uses current authority and advances one version",
+          lastRequest("feedback.save").expected_revision === "run:run-1:9"
+          && testState().state.revision === "run:run-1:10"
+          && secondSave.priorVersion === firstSave.version
+          && secondSave.delivery === "saved");
+        check("the full sequence never needed a manual conflict reload",
+          testState().lastFeedbackError === undefined
+          && (counts()["feedback.get"] || 0) === 1);
+      },
+
+      async feedback_authority_duplicate() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "duplicate control version one");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        click("feedback-send");
+        await waitFor(() => testState().lastFeedbackSubmit);
+        const firstVersion = testState().lastFeedbackSubmit.version;
+        const startCount = counts()["conversation.start"] || 0;
+        setValue("feedback-editor", "duplicate control version two");
+        click("feedback-save");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave.version === firstVersion + 1);
+        await sleep(150);
+        check("duplicate Save clicks issue one write",
+          (counts()["feedback.save"] || 0) === 2);
+        const savedVersion = testState().lastFeedbackSave.version;
+        click("feedback-send");
+        click("feedback-send");
+        await waitFor(() => (counts()["feedback.submit"] || 0) === 2);
+        await sleep(150);
+        check("duplicate Send clicks issue one submission",
+          (counts()["feedback.submit"] || 0) === 2
+          && (counts()["conversation.start"] || 0) === startCount);
+        check("existing conversation is reused without another startup",
+          lastRequest("feedback.submit").params.conversation_id
+            === testState().lastFeedbackSubmit.conversation
+          && lastRequest("feedback.submit").params.answer_version === savedVersion);
+        const authority = testState().state.revision;
+        await testState().refreshStatus();
+        await sleep(80);
+        check("background status refresh cannot regress authority",
+          testState().state.revision === authority
+          && authority === "run:run-1:10");
+        check("duplicate controls never duplicate a model turn",
+          (counts()["conversation.start"] || 0) === startCount
+          && (counts()["workflow.action"] || 0) === 0);
+      },
+
+      async feedback_authority_conflict() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "conflict durable version one");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        const durable = testState().lastFeedbackSave;
+        check("successful prior Save remains durable before the conflict",
+          durable.delivery === "saved"
+          && testState().state.revision === "run:run-1:8");
+        setValue("feedback-editor", "conflict retained draft two");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackError === "stale_revision");
+        check("a genuine competing writer refuses the stale effect",
+          doc().getElementById("feedback-notice").textContent.includes("stale_revision"));
+        check("stale authority keeps the durable saved version",
+          testState().feedback.answer.answer_version === durable.version
+          && testState().state.revision === "run:run-1:8");
+        check("stale authority keeps the unsaved draft and base",
+          doc().getElementById("feedback-editor").value === "conflict retained draft two"
+          && testState().feedback.authorityCurrent === true);
+        check("stale authority grants no new mutation authority",
+          lastRequest("feedback.save").expected_revision === "run:run-1:8");
+        click("feedback-reload");
+        await waitFor(() => (counts()["feedback.get"] || 0) >= 2
+          && testState().state.revision === "run:run-1:9");
+        check("Reload refreshes run authority, hash and latest version",
+          testState().state.revision === "run:run-1:9"
+          && testState().feedback.latestVersion === durable.version
+          && testState().feedback.authorityCurrent === true);
+        check("Reload keeps the draft for explicit reconciliation",
+          doc().getElementById("feedback-editor").value === "conflict retained draft two"
+          && !doc().getElementById("feedback-conflict").hidden);
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave.version === durable.version + 1);
+        check("explicit Save after Reload uses refreshed authority without a loop",
+          lastRequest("feedback.save").expected_revision === "run:run-1:9"
+          && testState().state.revision === "run:run-1:10"
+          && testState().lastFeedbackSave.delivery === "saved");
+        check("conflict recovery never auto-submits or approves",
+          (counts()["feedback.submit"] || 0) === 0
+          && (counts()["workflow.action"] || 0) === 0);
+      },
+
+      async feedback_authority_legacy() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        check("a read without run authority is not guessed as a token",
+          testState().state.revision == null
+          && testState().feedback.authorityCurrent === false);
+        check("unknown run authority disables dependent mutations",
+          doc().getElementById("feedback-save").disabled
+          && doc().getElementById("feedback-send").disabled
+          && doc().getElementById("feedback-notice").textContent
+            .includes("No current run authority"));
+        setValue("feedback-editor", "legacy authority draft");
+        click("feedback-save");
+        click("feedback-send");
+        await sleep(200);
+        check("unknown authority sends no save or submission",
+          (counts()["feedback.save"] || 0) === 0
+          && (counts()["feedback.submit"] || 0) === 0
+          && (counts()["conversation.start"] || 0) === 0);
+        click("feedback-reload");
+        await sleep(400);
+        check("explicit Reload still cannot invent missing authority",
+          (counts()["feedback.save"] || 0) === 0
+          && testState().state.revision == null
+          && testState().feedback.authorityCurrent === false);
+        check("legacy authority never approves, advances or dispatches",
+          (counts()["workflow.action"] || 0) === 0
+          && !doc().getElementById("feedback-delivery").textContent
+            .includes("delivery submitted"));
+      },
+
+      async feedback_authority_delayed_read() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "delayed read version one");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        const first = testState().lastFeedbackSave;
+        check("delayed-read baseline save uses current authority",
+          testState().state.revision === "run:run-1:8" && first.delivery === "saved");
+        click("feedback-reload");
+        await sleep(120);
+        setValue("feedback-editor", "delayed read version two");
+        click("feedback-save");
+        await waitFor(() => (testState().lastFeedbackSave || {}).version === first.version + 1);
+        check("save after an in-flight reload uses current authority",
+          lastRequest("feedback.save").expected_revision === "run:run-1:8"
+          && testState().state.revision === "run:run-1:9");
+        await sleep(1800);
+        check("late reload observation never replaces newer authority",
+          testState().state.revision === "run:run-1:9");
+        check("late reload observation never replaces saved bytes",
+          doc().getElementById("feedback-editor").value === "delayed read version two");
+        check("late reload observation never replaces saved version",
+          testState().feedback.latestVersion === first.version + 1);
+        check("late reload observation keeps authority current",
+          testState().feedback.authorityCurrent === true);
+        check("late reload observation leaves Save available",
+          !doc().getElementById("feedback-save").disabled);
+        click("feedback-reload");
+        await waitFor(() => (counts()["feedback.get"] || 0) >= 3);
+        await sleep(200);
+        check("explicit reload after a discarded reply still refreshes",
+          testState().state.revision === "run:run-1:9"
+          && testState().feedback.latestVersion === first.version + 1
+          && doc().getElementById("feedback-editor").value === "delayed read version two");
+        check("delayed observation never duplicates a write or model turn",
+          (counts()["feedback.save"] || 0) === 2
+          && (counts()["conversation.start"] || 0) === 0
+          && (counts()["workflow.action"] || 0) === 0);
+      },
+
+      async feedback_unavailable() {
+        await ready();
+        check("no authoritative gate keeps the interaction hidden",
+          doc().getElementById("interaction").hidden);
+        check("unavailable human-test identity is explained honestly",
+          !doc().getElementById("feedback-history-note").hidden
+          && doc().getElementById("feedback-history-note").textContent
+            .includes("No authoritative current human-test identity"));
+        check("no feedback read is invented for an unavailable gate",
+          (counts()["feedback.get"] || 0) === 0);
+        check("unavailable gate offers no Next or Approve controls",
+          !doc().querySelector("#next-button")
+          && doc().getElementById("approval-button").offsetParent === null);
+        check("historical NOTIFY card stays read-only",
+          nodeCard("node-notify-old").textContent.includes("NOTIFY"));
+      },
+
+      async feedback_absent_document() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        check("absent canonical document is an empty coherent observation",
+          testState().feedback.document === null
+          && doc().getElementById("feedback-editor").value === "");
+        check("absent document notice promises capability-independent save",
+          doc().getElementById("feedback-notice").textContent.includes("independent of model capability"));
+        setValue("feedback-editor", "first feedback\n\nwith two paragraphs");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackSave);
+        const save = testState().lastFeedbackSave;
+        check("first creation uses the zero hash and no prior version",
+          save.expectedHash === "0".repeat(64) && save.priorVersion === null);
+        check("first save starts at version one", save.version === 1);
+      },
+
+      async feedback_capability() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "saved before capability failure");
+        click("feedback-send");
+        await waitFor(() => testState().lastFeedbackError === "capability_unavailable");
+        check("Send saves before attempting a conversation",
+          (counts()["feedback.save"] || 0) === 1);
+        check("capability failure does not claim submission",
+          (counts()["feedback.submit"] || 0) === 0
+          && doc().getElementById("feedback-notice").textContent.includes("remains saved"));
+        check("capability failure preserves the saved and edited text",
+          doc().getElementById("feedback-editor").value
+            === "saved before capability failure");
+        check("capability failure makes no lifecycle change",
+          (counts()["workflow.action"] || 0) === 0);
+      },
+
+      async feedback_busy() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "busy conversation feedback");
+        click("feedback-send");
+        await waitFor(() => testState().lastFeedbackError === "input_busy");
+        check("busy submission reports the parked conversation honestly",
+          doc().getElementById("feedback-notice").textContent.includes("remains saved")
+          && doc().getElementById("feedback-notice").textContent.includes("no concurrent turn"));
+        check("busy submission keeps the saved version and draft",
+          doc().getElementById("feedback-editor").value === "busy conversation feedback"
+          && testState().feedback.answer.answer_version >= 2);
+        check("busy submission is not labelled submitted",
+          !doc().getElementById("feedback-delivery").textContent.includes("delivery submitted"));
+      },
+
+      async feedback_stale() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        setValue("feedback-editor", "draft that conflicts with a newer document");
+        click("feedback-save");
+        await waitFor(() => testState().lastFeedbackError === "stale_document");
+        check("stale feedback save reports a typed conflict",
+          doc().getElementById("feedback-notice").textContent.includes("stale_document"));
+        check("stale save retains the unsaved draft",
+          doc().getElementById("feedback-editor").value
+            === "draft that conflicts with a newer document");
+        check("stale save never claims approval or advances",
+          (counts()["workflow.action"] || 0) === 0
+          && !doc().getElementById("feedback-delivery").textContent.includes("delivery submitted"));
+        click("feedback-reload");
+        await waitFor(() => (counts()["feedback.get"] || 0) >= 2);
+        check("reload after a conflict keeps the draft and refreshes the document",
+          doc().getElementById("feedback-editor").value
+            === "draft that conflicts with a newer document");
+      },
+
+      async feedback_stale_context() {
+        await ready();
+        await waitFor(() => testState().lastFeedbackError === "stale_revision");
+        check("stale gate context is reported as a typed conflict",
+          doc().getElementById("feedback-notice").textContent.includes("stale_revision"));
+        check("stale gate context keeps the editor available without claiming current",
+          !doc().getElementById("feedback-panel").hidden);
+        check("stale gate context makes no lifecycle change",
+          (counts()["workflow.action"] || 0) === 0);
+      },
+
+      async feedback_reload() {
+        await ready();
+        await waitFor(() => testState().feedback);
+        check("a restarted browser reloads the durable feedback text",
+          doc().getElementById("feedback-editor").value.includes("corrected wording"));
+        check("a restarted browser reloads the canonical saved version",
+          testState().feedback.answer.answer_version === 3
+          && doc().getElementById("feedback-delivery").textContent.includes("version 3"));
+        check("a restarted browser does not claim submission was acceptance",
+          !doc().getElementById("feedback-delivery").textContent.includes("delivery accepted"));
+      },
+
+      async feedback_delayed_switch() {
+        await ready();
+        const secondButton = doc().querySelector('[data-run-id="run-extra-1"]');
+        check("delayed feedback fixture has two developments", Boolean(secondButton));
+        secondButton.click();
+        await waitFor(() => testState().state.run
+          && testState().state.run.id === "run-extra-1");
+        await waitFor(() => testState().status
+          && testState().status.run.id === "run-extra-1");
+        await sleep(900);
+        check("late feedback reply for the previous development cannot replace the new editor",
+          !testState().state.feedback
+          || testState().state.feedback.key.startsWith("run-extra-1|"));
+        check("switching developments keeps unsaved feedback out of the new run",
+          testState().state.selectedNodeId === null
+          || testState().status.current_node_id === testState().state.selectedNodeId);
+      },
+
+      async delayed_output_switch() {
+        await ready();
+        const secondButton = doc().querySelector('[data-run-id="run-extra-1"]');
+        check("delayed-response fixture has two developments", Boolean(secondButton));
+        selectNode("attempt-review-a1");
+        doc().getElementById("node-output").querySelector(".output-open").click();
+        secondButton.click();
+        await waitFor(() => testState().state.run
+          && testState().state.run.id === "run-extra-1");
+        await sleep(900);
+        check("late output reply for the previous development is discarded",
+          doc().getElementById("node-output-viewer").hidden ||
+          !doc().getElementById("node-output-content").textContent
+            .includes("run-1/round-1/handover/w03-attempt-a1.md"));
+      },
+    };
+
+    const name = new URLSearchParams(location.search).get("scenario") || "shell";
+    (async () => {
+      try {
+        if (!scenarios[name]) throw new Error("unknown scenario " + name);
+        await scenarios[name]();
+        finish();
+      } catch (error) {
+        finish(error);
+      }
+    })();
+  </script>
+</body>
+</html>

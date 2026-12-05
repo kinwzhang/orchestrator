@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import re
 import subprocess
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from orch.cli import main
 from orch.contracts import (
     ContractError,
     Discussion,
@@ -46,6 +48,12 @@ class FakeAgents:
 
     async def run(self, request, on_event=None):
         self.calls.append(request)
+        if request.role == "investigator":
+            request.output_file.parent.mkdir(parents=True, exist_ok=True)
+            request.output_file.write_text(
+                "# Investigation\n\nNo unexplained charge.\n", encoding="utf-8")
+            return SimpleNamespace(exit_code=0, duration_seconds=0.01, reason=None,
+                                   usage=None, adapter_version="fake-1")
         if request.role in {"worker", "replacement"}:
             (request.cwd / "app.py").write_text("answer = 42\n")
             (request.cwd / "guide.md").write_text("# Answer\n\nThe answer is available.\n")
@@ -208,6 +216,12 @@ class ReworkAgents(FakeAgents):
     async def run(self, request, on_event=None):
         from orch.contracts import Finding
         self.calls.append(request)
+        if request.role == "investigator":
+            request.output_file.parent.mkdir(parents=True, exist_ok=True)
+            request.output_file.write_text(
+                "# Investigation\n\nNo unexplained charge.\n", encoding="utf-8")
+            return SimpleNamespace(exit_code=0, duration_seconds=0, usage=None,
+                                   adapter_version="fake")
         cycle = int(next(p.name.removeprefix("round-") for p in request.output_file.parents if p.name.startswith("round-")))
         if request.role in {"worker", "replacement"}:
             if self.malformed_handover:
@@ -1481,3 +1495,87 @@ def test_recovery_replays_after_markdown_refresh_crash(delivery, monkeypatch):
     refreshed = Engine(store, saved, feature, manifest, plan,
                        adapters={"opencode": FakeAgents()})
     assert refreshed.recovery_audit_gaps() == []
+
+
+def test_human_done_records_acceptance_and_reopen_retains_worker(delivery):
+    store, state, feature, manifest, plan = delivery
+    asyncio.run(Engine(store, state, feature, manifest, plan,
+                       adapters={"opencode": FakeAgents()}).run())
+    state = store.load(state.run_id)
+    assert state.phase == "AWAITING_TEST"
+
+    (store.data_dir / "features").mkdir(parents=True, exist_ok=True)
+    (store.data_dir / "features" / "sample.json").write_text(json.dumps({
+        "slug": state.slug, "run_id": state.run_id,
+        "repo": str(feature.target_project), "plan": str(plan),
+        "status": "ready"}), encoding="utf-8")
+
+    # The human acceptance command records the same frozen acceptance the
+    # gateway uses, rather than only changing the phase.
+    assert main(["--data-dir", str(store.data_dir), "done", "sample"]) == 0
+    accepted = store.load(state.run_id)
+    assert accepted.phase == "DONE"
+    acceptance = json.loads(
+        (store.run_dir(state.run_id) / "delivery-acceptance.json").read_text(
+            encoding="utf-8"))
+    assert acceptance["candidate_commit"] == state.candidate["sha"]
+    assert acceptance["original_target_ref"] == "main"
+
+    write_markdown(plan / "manifest.md", Manifest(
+        slug="sample", branch=manifest.branch, workers=[
+            manifest.workers[0].model_copy(update={
+                "continuation": "retain_complete",
+                "retained_handover": "handovers/w1.md",
+                "reviewed_commit": accepted.workers["w1"]["sha"],
+                "retained_content_hashes": {"app.py": "a" * 64}})],
+        checks=manifest.checks))
+    notes = plan / "notes.md"
+    notes.write_text("# Reopen\n\nContinue the same worker.\n", encoding="utf-8")
+    assert main(["--data-dir", str(store.data_dir), "reopen", "sample",
+                 str(notes)]) == 0
+    reopened = store.load(state.run_id)
+    assert reopened.phase == "DISCUSSING"
+    assert reopened.round == state.round + 1
+    assert reopened.workers["w1"]["checked"] is True
+    reopened_event = [event for event in store.events(state.run_id)
+                      if event.get("kind") == "feature_reopened"][-1]
+    assert reopened_event["retained"] == ["w1"]
+
+
+def test_discrepant_audit_dispatches_one_investigator(delivery, monkeypatch):
+    from orch import accounting_audit
+
+    store, state, feature, manifest, plan = delivery
+    real_compute = accounting_audit.compute_audit
+
+    def discrepant(*args, **kwargs):
+        audit, report = real_compute(*args, **kwargs)
+        return audit.model_copy(update={"result": "discrepant"}), report
+
+    monkeypatch.setattr(accounting_audit, "compute_audit", discrepant)
+
+    class AuditAgents(FakeAgents):
+        async def run(self, request, on_event=None):
+            if request.role == "investigator":
+                self.calls.append(request)
+                request.output_file.write_text(
+                    "# Investigation\n\nNo unexplained charge.\n", encoding="utf-8")
+                return SimpleNamespace(exit_code=0, duration_seconds=0.01, reason=None,
+                                       usage=None, adapter_version="fake-1")
+            return await super().run(request, on_event)
+
+    fake = AuditAgents()
+    asyncio.run(Engine(store, state, feature, manifest, plan,
+                       adapters={"opencode": fake}).run())
+    result = store.load(state.run_id)
+    assert result.phase == "AWAITING_TEST"
+    events = store.events(state.run_id)
+    assert len([event for event in events
+                if event.get("kind") == "audit_investigation_intent"]) == 1
+    assert len([event for event in events
+                if event.get("kind") == "audit_investigated"]) == 1
+    assert [call.role for call in fake.calls].count("investigator") == 1
+    record = json.loads(
+        (store.run_dir(state.run_id) / "audit-investigation.json").read_text(
+            encoding="utf-8"))
+    assert record["status"] == "complete"

@@ -1,0 +1,4435 @@
+{
+  "answers_notify_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "answers.notify",
+      "params": {
+        "answer_version": 2,
+        "conversation_id": null,
+        "question_id": "Q004"
+      },
+      "request_id": "50ac56a0-a814-524b-9c58-c3f89ab2d09c",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "answers.notify",
+      "replayed": false,
+      "request_id": "50ac56a0-a814-524b-9c58-c3f89ab2d09c",
+      "result": {
+        "answer": {
+          "answer_version": 2,
+          "delivery": {
+            "conversation_id": null,
+            "id": "582777c9-26c0-53a1-b550-57f20e799de7",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/qa.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "Q004",
+          "raw_response": "line one\n\nline two with ``` fence\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        },
+        "conversation": null
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "answers_save_idempotency_conflict": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "answers.save",
+      "params": {
+        "expected_document_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "prior_answer_version": 1,
+        "question_id": "Q004",
+        "raw_response": "different"
+      },
+      "request_id": "ff5a89c1-9175-5e60-8261-d148808eb051",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "idempotency_conflict",
+        "details": {},
+        "message": "request identity already used for different content",
+        "retryable": false
+      },
+      "operation": "answers.save",
+      "replayed": false,
+      "request_id": "ff5a89c1-9175-5e60-8261-d148808eb051",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "answers_save_replay": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "answers.save",
+      "params": {
+        "expected_document_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "prior_answer_version": 1,
+        "question_id": "Q004",
+        "raw_response": "answer text"
+      },
+      "request_id": "ff5a89c1-9175-5e60-8261-d148808eb051",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "answers.save",
+      "replayed": true,
+      "request_id": "ff5a89c1-9175-5e60-8261-d148808eb051",
+      "result": {
+        "answer": {
+          "answer_version": 2,
+          "delivery": {
+            "conversation_id": null,
+            "id": "582777c9-26c0-53a1-b550-57f20e799de7",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/qa.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "Q004",
+          "raw_response": "line one\n\nline two with ``` fence\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "answers_save_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "answers.save",
+      "params": {
+        "expected_document_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "prior_answer_version": 1,
+        "question_id": "Q004",
+        "raw_response": "answer text"
+      },
+      "request_id": "e9035b59-3c58-56c5-adbc-365ce0854c5d",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "answers.save",
+      "replayed": false,
+      "request_id": "e9035b59-3c58-56c5-adbc-365ce0854c5d",
+      "result": {
+        "answer": {
+          "answer_version": 2,
+          "delivery": {
+            "conversation_id": null,
+            "id": "582777c9-26c0-53a1-b550-57f20e799de7",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/qa.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "Q004",
+          "raw_response": "line one\n\nline two with ``` fence\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "archive_create_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "archive.create",
+      "params": {
+        "acceptance_id": "acc-1",
+        "destination": "/tmp/archives",
+        "final_decision_id": "final-1"
+      },
+      "request_id": "d7500315-be9f-56bd-8bd9-305de4b0a029",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "archive.create",
+      "replayed": false,
+      "request_id": "d7500315-be9f-56bd-8bd9-305de4b0a029",
+      "result": {
+        "id": "arc-1",
+        "inventory": {
+          "path": "/tmp/orch-gateway/inventory.json",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "path": "/tmp/archives/run-1",
+        "receipt": {
+          "path": "/tmp/orch-gateway/receipt.json",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "retained_resources": [],
+        "state": "verified"
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "audit_decide_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "audit.decide",
+      "params": {
+        "action": "accept_integrity_risk",
+        "audit_id": "audit-1",
+        "operator": "operator",
+        "reason": "reviewed"
+      },
+      "request_id": "4a3304a3-f52c-576d-91f2-9ea5624d61ed",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "audit.decide",
+      "replayed": false,
+      "request_id": "4a3304a3-f52c-576d-91f2-9ea5624d61ed",
+      "result": {
+        "decision": {
+          "path": "/tmp/orch-gateway/decision.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "status": {
+          "actions": [
+            {
+              "enabled": true,
+              "id": "next",
+              "reason": null
+            }
+          ],
+          "agent_activity": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "logical_id": "planner",
+              "started_at": "2026-11-16T00:00:00+00:00",
+              "status": "done"
+            }
+          ],
+          "current_node_id": "node-1",
+          "issues_summary": {
+            "blocked": 0,
+            "integrity": null,
+            "open": 0
+          },
+          "nodes": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "id": "node-1",
+              "kind": "stage",
+              "output_refs": [],
+              "parent_id": null,
+              "predecessor_ids": [],
+              "stage": "PLAN",
+              "started_at": "2026-11-16T00:00:00+00:00",
+              "state": "complete",
+              "visit_id": "v1"
+            }
+          ],
+          "planner_sessions": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "started_at": "2026-11-16T00:00:00+00:00"
+            }
+          ],
+          "run": {
+            "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "blocked_reason": null,
+            "delivery_accepted": false,
+            "execution_approved": true,
+            "finally_finished": false,
+            "id": "run-1",
+            "original_target_ref": "main",
+            "phase": "RUNNING",
+            "planning_ready": true,
+            "project_root": "/tmp/project",
+            "requirement_path": "/tmp/project/feat_requirement/demo.md",
+            "revision": "run:run-1:7",
+            "slug": "demo",
+            "stage": "PREPARE"
+          },
+          "watch_text": "PREPARE"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "audit_get_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "audit.get",
+      "params": {},
+      "request_id": "5524ac1a-3e05-5e6e-a974-f16bf6274d09",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "audit.get",
+      "replayed": false,
+      "request_id": "5524ac1a-3e05-5e6e-a974-f16bf6274d09",
+      "result": {
+        "audit_id": "audit-1",
+        "decision": null,
+        "investigation": null,
+        "report": {
+          "path": "/tmp/orch-gateway/audit.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "result": "clean"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "chat_send_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "chat.send",
+      "params": {
+        "conversation_id": "conv-1",
+        "prior_answer_version": 1,
+        "purpose": "answer",
+        "question_id": "Q004",
+        "text": "answer text"
+      },
+      "request_id": "ee02d1ff-5ed6-5179-a801-c03c2cfc3d84",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "chat.send",
+      "replayed": false,
+      "request_id": "ee02d1ff-5ed6-5179-a801-c03c2cfc3d84",
+      "result": {
+        "answer": {
+          "answer_version": 2,
+          "delivery": {
+            "conversation_id": null,
+            "id": "582777c9-26c0-53a1-b550-57f20e799de7",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/qa.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "Q004",
+          "raw_response": "line one\n\nline two with ``` fence\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "cleanup_confirm_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "cleanup.confirm",
+      "params": {
+        "operator": "operator",
+        "preview_token": "preview-token",
+        "reason": "done"
+      },
+      "request_id": "10bdde85-1646-5591-81b8-b969068fd3bf",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "cleanup.confirm",
+      "replayed": false,
+      "request_id": "10bdde85-1646-5591-81b8-b969068fd3bf",
+      "result": {
+        "receipt": {
+          "path": "/tmp/orch-gateway/cleanup.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "removed_resources": [
+          "wt-1"
+        ],
+        "retained_resources": [],
+        "status": {
+          "actions": [
+            {
+              "enabled": true,
+              "id": "next",
+              "reason": null
+            }
+          ],
+          "agent_activity": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "logical_id": "planner",
+              "started_at": "2026-11-16T00:00:00+00:00",
+              "status": "done"
+            }
+          ],
+          "current_node_id": "node-1",
+          "issues_summary": {
+            "blocked": 0,
+            "integrity": null,
+            "open": 0
+          },
+          "nodes": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "id": "node-1",
+              "kind": "stage",
+              "output_refs": [],
+              "parent_id": null,
+              "predecessor_ids": [],
+              "stage": "PLAN",
+              "started_at": "2026-11-16T00:00:00+00:00",
+              "state": "complete",
+              "visit_id": "v1"
+            }
+          ],
+          "planner_sessions": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "started_at": "2026-11-16T00:00:00+00:00"
+            }
+          ],
+          "run": {
+            "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "blocked_reason": null,
+            "delivery_accepted": false,
+            "execution_approved": true,
+            "finally_finished": false,
+            "id": "run-1",
+            "original_target_ref": "main",
+            "phase": "RUNNING",
+            "planning_ready": true,
+            "project_root": "/tmp/project",
+            "requirement_path": "/tmp/project/feat_requirement/demo.md",
+            "revision": "run:run-1:7",
+            "slug": "demo",
+            "stage": "PREPARE"
+          },
+          "watch_text": "PREPARE"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "cleanup_preview_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "cleanup.preview",
+      "params": {
+        "archive_id": "arc-1",
+        "final_decision_id": "final-1",
+        "verification_id": "ver-1"
+      },
+      "request_id": "f6ff68fa-820b-5079-97c1-bedd9982315d",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "cleanup.preview",
+      "replayed": false,
+      "request_id": "f6ff68fa-820b-5079-97c1-bedd9982315d",
+      "result": {
+        "archive_id": "arc-1",
+        "blocked_reasons": [],
+        "expires_on_change": true,
+        "final_decision_id": "final-1",
+        "resources": [
+          {
+            "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "id": "wt-1",
+            "kind": "worktree",
+            "path": "/tmp/wt",
+            "ref": null
+          }
+        ],
+        "token": "preview-token",
+        "verification_id": "ver-1"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "conversation_attach_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "conversation.attach",
+      "params": {
+        "conversation_id": "conv-1"
+      },
+      "request_id": "8437b7d9-e0e1-53c6-aa72-ae9486f0910b",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "conversation.attach",
+      "replayed": false,
+      "request_id": "8437b7d9-e0e1-53c6-aa72-ae9486f0910b",
+      "result": {
+        "conversation": {
+          "adapter": "opencode",
+          "adapter_session_id": "session-1",
+          "attempt_id": "a1",
+          "id": "conv-1",
+          "resumed": true,
+          "state": "ready"
+        }
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "conversation_exit_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "conversation.exit",
+      "params": {
+        "conversation_id": "conv-1"
+      },
+      "request_id": "b5f85e68-cc04-5ade-b2a5-4a5a23d4f0c7",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "conversation.exit",
+      "replayed": false,
+      "request_id": "b5f85e68-cc04-5ade-b2a5-4a5a23d4f0c7",
+      "result": {
+        "conversation": {
+          "adapter": "opencode",
+          "adapter_session_id": "session-1",
+          "attempt_id": "a1",
+          "id": "conv-1",
+          "resumed": true,
+          "state": "ready"
+        },
+        "receipt": {
+          "id": "53891d67-1432-5d66-8c12-c27dc6d4c426",
+          "original_response": {
+            "ok": true
+          },
+          "state": "complete"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "conversation_finish_planning_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "conversation.finish_planning",
+      "params": {
+        "conversation_id": "conv-1"
+      },
+      "request_id": "87db2226-7954-53e6-8c54-f664dfb630b4",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "conversation.finish_planning",
+      "replayed": false,
+      "request_id": "87db2226-7954-53e6-8c54-f664dfb630b4",
+      "result": {
+        "conversation": {
+          "adapter": "opencode",
+          "adapter_session_id": "session-1",
+          "attempt_id": "a1",
+          "id": "conv-1",
+          "resumed": true,
+          "state": "ready"
+        },
+        "execution_approved": false,
+        "planning_ready": true
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "conversation_history_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "conversation.history",
+      "params": {
+        "conversation_id": "conv-1"
+      },
+      "request_id": "9bcfb21f-935c-5265-ac01-ab49e9f46c76",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "conversation.history",
+      "replayed": false,
+      "request_id": "9bcfb21f-935c-5265-ac01-ab49e9f46c76",
+      "result": {
+        "conversation": {
+          "adapter": "opencode",
+          "adapter_session_id": "session-1",
+          "attempt_id": "a1",
+          "id": "conv-1",
+          "resumed": true,
+          "state": "ready"
+        },
+        "exchanges": [
+          {
+            "assistant_text": "hi",
+            "complete": true,
+            "user_message_id": "m1",
+            "user_text": "hello"
+          }
+        ],
+        "transient_history_available": false
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "conversation_start_feedback_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "conversation.start",
+      "params": {
+        "adapter": "opencode",
+        "feedback_context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "purpose": "testing_feedback",
+        "resume_id": null
+      },
+      "request_id": "58dd6656-88ff-5d18-b43d-61233045509f",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "conversation.start",
+      "replayed": false,
+      "request_id": "58dd6656-88ff-5d18-b43d-61233045509f",
+      "result": {
+        "conversation": {
+          "adapter": "opencode",
+          "adapter_session_id": "session-feedback",
+          "attempt_id": "feedback-6-visit-notify-6",
+          "id": "conv-feedback",
+          "resumed": false,
+          "state": "ready"
+        }
+      },
+      "revision": "run:run-1:8",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "conversation_start_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "conversation.start",
+      "params": {
+        "adapter": "opencode",
+        "purpose": "planning",
+        "resume_id": null
+      },
+      "request_id": "a1380630-8494-5a9a-8d18-c87d71b4bac0",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "conversation.start",
+      "replayed": false,
+      "request_id": "a1380630-8494-5a9a-8d18-c87d71b4bac0",
+      "result": {
+        "conversation": {
+          "adapter": "opencode",
+          "adapter_session_id": "session-1",
+          "attempt_id": "a1",
+          "id": "conv-1",
+          "resumed": true,
+          "state": "ready"
+        }
+      },
+      "revision": "run:run-1:8",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "development_create_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "registry:3",
+      "operation": "development.create",
+      "params": {
+        "project_root": "/tmp/project",
+        "requirement_path": "/tmp/project/feat_requirement/demo.md",
+        "slug": "demo",
+        "target_ref": null
+      },
+      "request_id": "684252a7-4706-58f9-b869-234bb551ded0",
+      "run_id": null,
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "development.create",
+      "replayed": false,
+      "request_id": "684252a7-4706-58f9-b869-234bb551ded0",
+      "result": {
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        }
+      },
+      "revision": "registry:3",
+      "run_id": null,
+      "version": 1
+    }
+  },
+  "development_list_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "development.list",
+      "params": {},
+      "request_id": "f54089ef-b07f-5ca5-af33-c8d2481655be",
+      "run_id": null,
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "development.list",
+      "replayed": false,
+      "request_id": "f54089ef-b07f-5ca5-af33-c8d2481655be",
+      "result": {
+        "developments": [
+          {
+            "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "blocked_reason": null,
+            "delivery_accepted": false,
+            "execution_approved": true,
+            "finally_finished": false,
+            "id": "run-1",
+            "original_target_ref": "main",
+            "phase": "RUNNING",
+            "planning_ready": true,
+            "project_root": "/tmp/project",
+            "requirement_path": "/tmp/project/feat_requirement/demo.md",
+            "revision": "run:run-1:7",
+            "slug": "demo",
+            "stage": "PREPARE"
+          }
+        ]
+      },
+      "revision": null,
+      "run_id": null,
+      "version": 1
+    }
+  },
+  "error_approval_required": {
+    "exit_status": 4,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "73a06022-954e-595c-91cb-e1a1f6f89c60",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "approval_required",
+        "code": "approval_required",
+        "details": {},
+        "message": "approval_required message",
+        "retryable": true
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "73a06022-954e-595c-91cb-e1a1f6f89c60",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "error_capability_unavailable": {
+    "exit_status": 5,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "b41a9b67-c1b1-5d8f-ab45-b96333df086d",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "infrastructure",
+        "code": "capability_unavailable",
+        "details": {},
+        "message": "capability_unavailable message",
+        "retryable": true
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "b41a9b67-c1b1-5d8f-ab45-b96333df086d",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "error_cursor_gap": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "eec7fa77-eca5-550f-8eb0-8f07d65110ea",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "cursor_gap",
+        "details": {},
+        "message": "cursor_gap message",
+        "retryable": true
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "eec7fa77-eca5-550f-8eb0-8f07d65110ea",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "error_idempotency_conflict": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "e2744d0f-80a9-55ad-9e17-6f4a082de283",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "idempotency_conflict",
+        "details": {},
+        "message": "idempotency_conflict message",
+        "retryable": false
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "e2744d0f-80a9-55ad-9e17-6f4a082de283",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "error_input_busy": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "043ef73d-98d8-5103-8ac8-df08ce01c70e",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "input_busy",
+        "details": {},
+        "message": "input_busy message",
+        "retryable": true
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "043ef73d-98d8-5103-8ac8-df08ce01c70e",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "error_invalid_request": {
+    "exit_status": 2,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "501bce80-0bfa-50a6-8e0f-4b99c944f39b",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "validation",
+        "code": "invalid_request",
+        "details": {},
+        "message": "invalid_request message",
+        "retryable": false
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "501bce80-0bfa-50a6-8e0f-4b99c944f39b",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "error_operation_interrupted": {
+    "exit_status": 7,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "7829ab63-b51d-5d54-adb1-7c25eeea8807",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "interrupted",
+        "code": "operation_interrupted",
+        "details": {},
+        "message": "operation_interrupted message",
+        "retryable": true
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "7829ab63-b51d-5d54-adb1-7c25eeea8807",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "error_preflight_required": {
+    "exit_status": 4,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "03b24585-b3c3-5892-9709-52f6d0f1c673",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "approval_required",
+        "code": "preflight_required",
+        "details": {},
+        "message": "preflight_required message",
+        "retryable": true
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "03b24585-b3c3-5892-9709-52f6d0f1c673",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "error_stale_document": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "7504d98f-1507-58ef-b9e6-8466670e260c",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "stale_document",
+        "details": {},
+        "message": "stale_document message",
+        "retryable": true
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "7504d98f-1507-58ef-b9e6-8466670e260c",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "error_stale_revision": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "4e82583d-0053-5a43-b2d0-89f28d5a41ab",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "stale_revision",
+        "details": {},
+        "message": "stale_revision message",
+        "retryable": true
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "4e82583d-0053-5a43-b2d0-89f28d5a41ab",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "error_unsupported_version": {
+    "exit_status": 2,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "40a1076d-383e-59af-a109-50b21c1da3b3",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "validation",
+        "code": "unsupported_version",
+        "details": {},
+        "message": "unsupported_version message",
+        "retryable": false
+      },
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "40a1076d-383e-59af-a109-50b21c1da3b3",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_context_unavailable": {
+    "exit_status": 2,
+    "request": {
+      "expected_revision": null,
+      "operation": "feedback.get",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "request_id": "ce72e489-1f3b-5e9a-b1ce-d58f0be8f2d4",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "validation",
+        "code": "invalid_request",
+        "details": {},
+        "message": "no evidenced current human-test gate for this run",
+        "retryable": false
+      },
+      "operation": "feedback.get",
+      "replayed": false,
+      "request_id": "ce72e489-1f3b-5e9a-b1ce-d58f0be8f2d4",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_get_empty": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "feedback.get",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "request_id": "fd6a9d19-83e2-50bc-bdc6-133d51c6b282",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.get",
+      "replayed": false,
+      "request_id": "fd6a9d19-83e2-50bc-bdc6-133d51c6b282",
+      "result": {
+        "answer": null,
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "document": null,
+        "latest_answer_version": null,
+        "text": ""
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_get_external_change": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "feedback.get",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "request_id": "381092da-90a9-5560-b7bb-78bf8f51eb9b",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.get",
+      "replayed": false,
+      "request_id": "381092da-90a9-5560-b7bb-78bf8f51eb9b",
+      "result": {
+        "answer": null,
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "document": {
+          "path": "/tmp/orch-gateway/testing-feedback.md",
+          "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "latest_answer_version": 1,
+        "text": "# Testing feedback\n\nexternally edited line one\n\nexternally edited line two\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_get_legacy": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "feedback.get",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "request_id": "d33aac7a-4535-52e3-81a3-33504d4dca51",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.get",
+      "replayed": false,
+      "request_id": "d33aac7a-4535-52e3-81a3-33504d4dca51",
+      "result": {
+        "answer": {
+          "answer_version": 1,
+          "delivery": {
+            "conversation_id": null,
+            "id": "edaad17a-4aca-5cbd-8d59-3920689d5633",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "testing_feedback",
+          "raw_response": "first line\n\nsecond line\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        },
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "document": {
+          "path": "/tmp/orch-gateway/testing-feedback.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "text": "# Testing feedback\n\nfirst line\n\nsecond line\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_get_missing_file": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "feedback.get",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "request_id": "9724e30c-7f21-5ac3-9307-e0169713fc29",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.get",
+      "replayed": false,
+      "request_id": "9724e30c-7f21-5ac3-9307-e0169713fc29",
+      "result": {
+        "answer": null,
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "document": null,
+        "latest_answer_version": 1,
+        "text": ""
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_get_no_history": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "feedback.get",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "request_id": "3cfa8a7c-079a-5011-a225-2bc738699af6",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.get",
+      "replayed": false,
+      "request_id": "3cfa8a7c-079a-5011-a225-2bc738699af6",
+      "result": {
+        "answer": null,
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "document": {
+          "path": "/tmp/orch-gateway/testing-feedback.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "latest_answer_version": null,
+        "text": "# Testing feedback\n\nno saved version yet\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_get_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "feedback.get",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "request_id": "be52af0a-b08a-570d-a3aa-66da3729f407",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.get",
+      "replayed": false,
+      "request_id": "be52af0a-b08a-570d-a3aa-66da3729f407",
+      "result": {
+        "answer": {
+          "answer_version": 1,
+          "delivery": {
+            "conversation_id": null,
+            "id": "edaad17a-4aca-5cbd-8d59-3920689d5633",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "testing_feedback",
+          "raw_response": "first line\n\nsecond line\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        },
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "document": {
+          "path": "/tmp/orch-gateway/testing-feedback.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "latest_answer_version": 1,
+        "text": "# Testing feedback\n\nfirst line\n\nsecond line\n"
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_save_after_external_change": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "feedback.save",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "expected_document_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "prior_answer_version": 1,
+        "text": "kept local draft after external edit\n"
+      },
+      "request_id": "3464335d-a22b-53ba-84b9-7458d2d596bd",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.save",
+      "replayed": false,
+      "request_id": "3464335d-a22b-53ba-84b9-7458d2d596bd",
+      "result": {
+        "answer": {
+          "answer_version": 2,
+          "delivery": {
+            "conversation_id": null,
+            "id": "98165526-3d96-5aa7-a789-55eb134789af",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "testing_feedback",
+          "raw_response": "kept local draft after external edit\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        },
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_save_correction": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "feedback.save",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "expected_document_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "prior_answer_version": 1,
+        "text": "corrected wording\n"
+      },
+      "request_id": "6311775a-47d1-537a-b2c8-7335b90d9046",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.save",
+      "replayed": false,
+      "request_id": "6311775a-47d1-537a-b2c8-7335b90d9046",
+      "result": {
+        "answer": {
+          "answer_version": 2,
+          "delivery": {
+            "conversation_id": null,
+            "id": "98165526-3d96-5aa7-a789-55eb134789af",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "testing_feedback",
+          "raw_response": "corrected wording\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        },
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_save_first_version": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "feedback.save",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "expected_document_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "prior_answer_version": null,
+        "text": "first line\n\nsecond line\n"
+      },
+      "request_id": "ce4b3755-a021-5cc5-9d53-2d23ae25a223",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.save",
+      "replayed": false,
+      "request_id": "ce4b3755-a021-5cc5-9d53-2d23ae25a223",
+      "result": {
+        "answer": {
+          "answer_version": 1,
+          "delivery": {
+            "conversation_id": null,
+            "id": "edaad17a-4aca-5cbd-8d59-3920689d5633",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "testing_feedback",
+          "raw_response": "first line\n\nsecond line\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        },
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_save_replay": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "feedback.save",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "expected_document_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "prior_answer_version": null,
+        "text": "first line\n\nsecond line\n"
+      },
+      "request_id": "f1d168c0-041d-5405-bb20-ffb86b035b9a",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.save",
+      "replayed": true,
+      "request_id": "f1d168c0-041d-5405-bb20-ffb86b035b9a",
+      "result": {
+        "answer": {
+          "answer_version": 1,
+          "delivery": {
+            "conversation_id": null,
+            "id": "edaad17a-4aca-5cbd-8d59-3920689d5633",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "testing_feedback",
+          "raw_response": "first line\n\nsecond line\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        },
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_save_stale_document": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "feedback.save",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "expected_document_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "prior_answer_version": 1,
+        "text": "changed\n"
+      },
+      "request_id": "be39e157-1721-5b1a-b0f4-c40708ea7685",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "stale_document",
+        "details": {},
+        "message": "feedback document changed since it was loaded",
+        "retryable": true
+      },
+      "operation": "feedback.save",
+      "replayed": false,
+      "request_id": "be39e157-1721-5b1a-b0f4-c40708ea7685",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_stale_context": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": null,
+      "operation": "feedback.get",
+      "params": {
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        }
+      },
+      "request_id": "7be0ddac-c146-5093-825a-09a8ac5164c3",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "stale_revision",
+        "details": {},
+        "message": "feedback context does not match the current human-test gate",
+        "retryable": true
+      },
+      "operation": "feedback.get",
+      "replayed": false,
+      "request_id": "7be0ddac-c146-5093-825a-09a8ac5164c3",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_submit_conversation_unavailable": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "feedback.submit",
+      "params": {
+        "answer_version": 1,
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "conversation_id": null
+      },
+      "request_id": "18f4f442-4e89-5e12-8d2d-2635ee1392d8",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.submit",
+      "replayed": false,
+      "request_id": "18f4f442-4e89-5e12-8d2d-2635ee1392d8",
+      "result": {
+        "answer": {
+          "answer_version": 1,
+          "delivery": {
+            "conversation_id": null,
+            "id": "edaad17a-4aca-5cbd-8d59-3920689d5633",
+            "state": "saved"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "testing_feedback",
+          "raw_response": "first line\n\nsecond line\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        },
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "conversation": null
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_submit_input_busy": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "feedback.submit",
+      "params": {
+        "answer_version": 1,
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "conversation_id": "conv-feedback"
+      },
+      "request_id": "967e0a20-c6e1-527b-8cfd-c0d813d59366",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "input_busy",
+        "details": {},
+        "message": "conversation is busy; saved feedback is unchanged",
+        "retryable": true
+      },
+      "operation": "feedback.submit",
+      "replayed": false,
+      "request_id": "967e0a20-c6e1-527b-8cfd-c0d813d59366",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "feedback_submit_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "feedback.submit",
+      "params": {
+        "answer_version": 2,
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "conversation_id": "conv-feedback"
+      },
+      "request_id": "c8e7b336-2cee-5bb7-82b8-8f544b6a005a",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "feedback.submit",
+      "replayed": false,
+      "request_id": "c8e7b336-2cee-5bb7-82b8-8f544b6a005a",
+      "result": {
+        "answer": {
+          "answer_version": 2,
+          "delivery": {
+            "conversation_id": "conv-feedback",
+            "id": "98165526-3d96-5aa7-a789-55eb134789af",
+            "state": "submitted"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "question_id": "testing_feedback",
+          "raw_response": "first line\n\nsecond line\n",
+          "redacted": false,
+          "saved_revision": "run:run-1:7"
+        },
+        "context": {
+          "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "cycle": 6,
+          "node_id": "node-notify",
+          "visit_id": "visit-notify-6"
+        },
+        "conversation": {
+          "adapter": "opencode",
+          "adapter_session_id": "session-feedback",
+          "attempt_id": "feedback-6-visit-notify-6",
+          "id": "conv-feedback",
+          "resumed": false,
+          "state": "ready"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "files_pick_cancelled": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "files.pick",
+      "params": {
+        "initial_path": null,
+        "kind": "archive_directory"
+      },
+      "request_id": "aa56b34b-d81d-5470-bb4a-d7e809efa891",
+      "run_id": null,
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "files.pick",
+      "replayed": false,
+      "request_id": "aa56b34b-d81d-5470-bb4a-d7e809efa891",
+      "result": {
+        "cancelled": true,
+        "path": null
+      },
+      "revision": null,
+      "run_id": null,
+      "version": 1
+    }
+  },
+  "files_pick_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "files.pick",
+      "params": {
+        "initial_path": "/tmp/project",
+        "kind": "requirement_markdown"
+      },
+      "request_id": "d2aa37fd-4951-5648-b2c2-6191d51b6ddc",
+      "run_id": null,
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "files.pick",
+      "replayed": false,
+      "request_id": "d2aa37fd-4951-5648-b2c2-6191d51b6ddc",
+      "result": {
+        "cancelled": false,
+        "path": "/tmp/project/req.md"
+      },
+      "revision": null,
+      "run_id": null,
+      "version": 1
+    }
+  },
+  "files_read_plan_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "files.read",
+      "params": {
+        "kind": "plan",
+        "path": "/tmp/project/.plans/demo/plan.md"
+      },
+      "request_id": "35462da7-1a2d-5026-9e44-52788e8e7786",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "files.read",
+      "replayed": false,
+      "request_id": "35462da7-1a2d-5026-9e44-52788e8e7786",
+      "result": {
+        "document": {
+          "path": "/tmp/orch-gateway/plan.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "editable": true,
+        "text": "# Plan\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "files_read_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "files.read",
+      "params": {
+        "kind": "qa",
+        "path": "/tmp/project/qa.md"
+      },
+      "request_id": "ae854766-d129-50c8-a8a6-c8ea516266ab",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "files.read",
+      "replayed": false,
+      "request_id": "ae854766-d129-50c8-a8a6-c8ea516266ab",
+      "result": {
+        "document": {
+          "path": "/tmp/orch-gateway/qa.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "editable": true,
+        "text": "# Q&A\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "files_save_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "files.save",
+      "params": {
+        "expected_document_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "qa",
+        "path": "/tmp/project/qa.md",
+        "text": "# Q&A\n"
+      },
+      "request_id": "1cbe8d53-cefe-50b4-8be0-45923b2b00bd",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "files.save",
+      "replayed": false,
+      "request_id": "1cbe8d53-cefe-50b4-8be0-45923b2b00bd",
+      "result": {
+        "answer_updates": [
+          {
+            "answer_version": 2,
+            "delivery": {
+              "conversation_id": null,
+              "id": "582777c9-26c0-53a1-b550-57f20e799de7",
+              "state": "saved"
+            },
+            "document": {
+              "path": "/tmp/orch-gateway/qa.md",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "question_id": "Q004",
+            "raw_response": "line one\n\nline two with ``` fence\n",
+            "redacted": false,
+            "saved_revision": "run:run-1:7"
+          }
+        ],
+        "approval_required": true,
+        "document": {
+          "path": "/tmp/orch-gateway/qa.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "planning_ready": false
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "integration_decide_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "integration.decide",
+      "params": {
+        "action": "accept_as_is",
+        "operator": "operator",
+        "overrides_integration_proof": true,
+        "reason": "accepted",
+        "review_id": "rev-1",
+        "verification_id": "ver-1"
+      },
+      "request_id": "ba482ee9-1f85-5b8e-9a7c-c25b1a04ec0c",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "integration.decide",
+      "replayed": false,
+      "request_id": "ba482ee9-1f85-5b8e-9a7c-c25b1a04ec0c",
+      "result": {
+        "decision": {
+          "path": "/tmp/orch-gateway/final.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "status": {
+          "actions": [
+            {
+              "enabled": true,
+              "id": "next",
+              "reason": null
+            }
+          ],
+          "agent_activity": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "logical_id": "planner",
+              "started_at": "2026-11-16T00:00:00+00:00",
+              "status": "done"
+            }
+          ],
+          "current_node_id": "node-1",
+          "issues_summary": {
+            "blocked": 0,
+            "integrity": null,
+            "open": 0
+          },
+          "nodes": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "id": "node-1",
+              "kind": "stage",
+              "output_refs": [],
+              "parent_id": null,
+              "predecessor_ids": [],
+              "stage": "PLAN",
+              "started_at": "2026-11-16T00:00:00+00:00",
+              "state": "complete",
+              "visit_id": "v1"
+            }
+          ],
+          "planner_sessions": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "started_at": "2026-11-16T00:00:00+00:00"
+            }
+          ],
+          "run": {
+            "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "blocked_reason": null,
+            "delivery_accepted": false,
+            "execution_approved": true,
+            "finally_finished": false,
+            "id": "run-1",
+            "original_target_ref": "main",
+            "phase": "RUNNING",
+            "planning_ready": true,
+            "project_root": "/tmp/project",
+            "requirement_path": "/tmp/project/feat_requirement/demo.md",
+            "revision": "run:run-1:7",
+            "slug": "demo",
+            "stage": "PREPARE"
+          },
+          "watch_text": "PREPARE"
+        },
+        "target_commit": "cccccccccccccccccccccccccccccccccccccccc"
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "integration_review_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "integration.review",
+      "params": {
+        "verification_id": "ver-1"
+      },
+      "request_id": "49564218-008b-516e-9240-ead0d3d929c1",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "integration.review",
+      "replayed": false,
+      "request_id": "49564218-008b-516e-9240-ead0d3d929c1",
+      "result": {
+        "receipt": {
+          "id": "53891d67-1432-5d66-8c12-c27dc6d4c426",
+          "original_response": {
+            "ok": true
+          },
+          "state": "complete"
+        },
+        "review": {
+          "achieved": [
+            "AC01"
+          ],
+          "deviations": [],
+          "id": "rev-1",
+          "missing": [],
+          "report": {
+            "path": "/tmp/orch-gateway/review.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "state": "complete",
+          "verification_id": "ver-1"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "integration_verify_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "integration.verify",
+      "params": {
+        "acceptance_id": "acc-1",
+        "target_ref": "main"
+      },
+      "request_id": "11046515-45b0-5c0a-8633-cdcc45ce912e",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "integration.verify",
+      "replayed": false,
+      "request_id": "11046515-45b0-5c0a-8633-cdcc45ce912e",
+      "result": {
+        "acceptance_id": "acc-1",
+        "candidate_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "evidence": {
+          "path": "/tmp/orch-gateway/integration.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "id": "ver-1",
+        "proof": "ancestry",
+        "reasons": [],
+        "target_commit": "cccccccccccccccccccccccccccccccccccccccc",
+        "target_ref": "main"
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "models_catalog_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "models.catalog",
+      "params": {
+        "adapter": "opencode"
+      },
+      "request_id": "4b6b5cdc-d7b5-5f16-8721-6bf26a31d97d",
+      "run_id": null,
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "models.catalog",
+      "replayed": false,
+      "request_id": "4b6b5cdc-d7b5-5f16-8721-6bf26a31d97d",
+      "result": {
+        "adapter": "opencode",
+        "available": true,
+        "models": [
+          {
+            "display_name": "Model",
+            "id": "provider/model",
+            "provider": "provider",
+            "reasoning_choices": [
+              "low",
+              "high"
+            ],
+            "source": "adapter"
+          }
+        ]
+      },
+      "revision": null,
+      "run_id": null,
+      "version": 1
+    }
+  },
+  "node_output_read_historical_attempt": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "node.output.read",
+      "params": {
+        "document": {
+          "path": "/tmp/orch-gateway/round-1/handover/w01-3.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "node_id": "attempt-code-a1"
+      },
+      "request_id": "d827ff85-1ad5-58d6-80d6-c969d8d43dee",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "node.output.read",
+      "replayed": false,
+      "request_id": "d827ff85-1ad5-58d6-80d6-c969d8d43dee",
+      "result": {
+        "document": {
+          "path": "/tmp/orch-gateway/round-1/handover/w01-3.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "editable": false,
+        "text": "# Handover\n\nEarlier attempt output, not the latest attempt document.\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "node_output_read_missing_file": {
+    "exit_status": 2,
+    "request": {
+      "expected_revision": null,
+      "operation": "node.output.read",
+      "params": {
+        "document": {
+          "path": "/tmp/orch-gateway/w01-10.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "node_id": "node-1"
+      },
+      "request_id": "b6d2cade-c5d0-5890-bdca-26c5c5559466",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "validation",
+        "code": "invalid_request",
+        "details": {},
+        "message": "recorded node output file is missing",
+        "retryable": false
+      },
+      "operation": "node.output.read",
+      "replayed": false,
+      "request_id": "b6d2cade-c5d0-5890-bdca-26c5c5559466",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "node_output_read_stale_document": {
+    "exit_status": 3,
+    "request": {
+      "expected_revision": null,
+      "operation": "node.output.read",
+      "params": {
+        "document": {
+          "path": "/tmp/orch-gateway/w01-10.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "node_id": "node-1"
+      },
+      "request_id": "253b2077-f7b8-513e-9b55-ebbbb36347b7",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "conflict",
+        "code": "stale_document",
+        "details": {},
+        "message": "recorded node output no longer matches its expected hash",
+        "retryable": true
+      },
+      "operation": "node.output.read",
+      "replayed": false,
+      "request_id": "253b2077-f7b8-513e-9b55-ebbbb36347b7",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "node_output_read_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "node.output.read",
+      "params": {
+        "document": {
+          "path": "/tmp/orch-gateway/w01-10.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "node_id": "node-1"
+      },
+      "request_id": "03fdf534-1c65-51a9-959f-df4fd368d785",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "node.output.read",
+      "replayed": false,
+      "request_id": "03fdf534-1c65-51a9-959f-df4fd368d785",
+      "result": {
+        "document": {
+          "path": "/tmp/orch-gateway/w01-10.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "editable": false,
+        "text": "# Handover\n\nFinished worker output for this exact historical attempt.\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "node_output_read_unrecorded_reference": {
+    "exit_status": 2,
+    "request": {
+      "expected_revision": null,
+      "operation": "node.output.read",
+      "params": {
+        "document": {
+          "path": "/tmp/orch-gateway/w01-10.md",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "node_id": "node-1"
+      },
+      "request_id": "aaea1972-76db-5182-b3cc-e085efaab51b",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": {
+        "category": "validation",
+        "code": "invalid_request",
+        "details": {},
+        "message": "requested document is not a recorded output of this node",
+        "retryable": false
+      },
+      "operation": "node.output.read",
+      "replayed": false,
+      "request_id": "aaea1972-76db-5182-b3cc-e085efaab51b",
+      "result": null,
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "operation_receipt_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "operation.receipt",
+      "params": {
+        "id": "74d74051-7852-5cef-a01d-e86cdd3633bd"
+      },
+      "request_id": "e2dc26ff-c2d9-58bf-a994-38035adab4f5",
+      "run_id": null,
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "operation.receipt",
+      "replayed": false,
+      "request_id": "e2dc26ff-c2d9-58bf-a994-38035adab4f5",
+      "result": {
+        "receipt": {
+          "id": "53891d67-1432-5d66-8c12-c27dc6d4c426",
+          "original_response": {
+            "ok": true
+          },
+          "state": "complete"
+        }
+      },
+      "revision": null,
+      "run_id": null,
+      "version": 1
+    }
+  },
+  "settings_archive_set_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "config:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "operation": "settings.archive.set",
+      "params": {
+        "archive_destination": "/tmp/archives",
+        "scope": "feature",
+        "target_project": null
+      },
+      "request_id": "808ba886-1521-5cf1-af66-e5a1cf5f5062",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "settings.archive.set",
+      "replayed": false,
+      "request_id": "808ba886-1521-5cf1-af66-e5a1cf5f5062",
+      "result": {
+        "approval_required": false,
+        "archive_destination": "/tmp/archives",
+        "config_revision": "config:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "roles": [
+          {
+            "adapter": "codex",
+            "model": "provider/model",
+            "model_source": "global",
+            "reasoning": "high",
+            "reasoning_source": "global",
+            "role": "planner"
+          }
+        ],
+        "scope": "feature",
+        "target_project": null
+      },
+      "revision": "config:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "settings_get_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "settings.get",
+      "params": {
+        "scope": "feature",
+        "target_project": null
+      },
+      "request_id": "931e95bd-027f-5701-b926-e5fe6832b887",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "settings.get",
+      "replayed": false,
+      "request_id": "931e95bd-027f-5701-b926-e5fe6832b887",
+      "result": {
+        "approval_required": false,
+        "archive_destination": "/tmp/archives",
+        "config_revision": "config:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "roles": [
+          {
+            "adapter": "codex",
+            "model": "provider/model",
+            "model_source": "global",
+            "reasoning": "high",
+            "reasoning_source": "global",
+            "role": "planner"
+          }
+        ],
+        "scope": "feature",
+        "target_project": null
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "settings_models_set_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "config:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "operation": "settings.models.set",
+      "params": {
+        "adapter": "codex",
+        "model": "provider/model",
+        "reasoning": "high",
+        "role": "planner",
+        "scope": "feature",
+        "target_project": null
+      },
+      "request_id": "cebfb6dc-7838-5925-a531-2727022bb774",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "settings.models.set",
+      "replayed": false,
+      "request_id": "cebfb6dc-7838-5925-a531-2727022bb774",
+      "result": {
+        "approval_required": false,
+        "archive_destination": "/tmp/archives",
+        "config_revision": "config:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "roles": [
+          {
+            "adapter": "codex",
+            "model": "provider/model",
+            "model_source": "global",
+            "reasoning": "high",
+            "reasoning_source": "global",
+            "role": "planner"
+          }
+        ],
+        "scope": "feature",
+        "target_project": null
+      },
+      "revision": "config:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_feedback_absent_answer": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "4928aba9-336d-5308-a159-605526715abd",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "4928aba9-336d-5308-a159-605526715abd",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "testing_feedback": {
+          "answer": null,
+          "context": {
+            "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "cycle": 6,
+            "node_id": "node-notify",
+            "visit_id": "visit-notify-6"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "latest_answer_version": null
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_feedback_current": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "0b08d0dc-c855-50f2-9314-d13823f56f09",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "0b08d0dc-c855-50f2-9314-d13823f56f09",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "testing_feedback": {
+          "answer": {
+            "answer_version": 1,
+            "delivery": {
+              "conversation_id": null,
+              "id": "edaad17a-4aca-5cbd-8d59-3920689d5633",
+              "state": "saved"
+            },
+            "document": {
+              "path": "/tmp/orch-gateway/testing-feedback.md",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "question_id": "testing_feedback",
+            "raw_response": "first line\n\nsecond line\n",
+            "redacted": false,
+            "saved_revision": "run:run-1:7"
+          },
+          "context": {
+            "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "cycle": 6,
+            "node_id": "node-notify",
+            "visit_id": "visit-notify-6"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "latest_answer_version": 1
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_feedback_external_change": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "4319bb40-efeb-54f9-86eb-abd053eeb7de",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "4319bb40-efeb-54f9-86eb-abd053eeb7de",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "testing_feedback": {
+          "answer": null,
+          "context": {
+            "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "cycle": 6,
+            "node_id": "node-notify",
+            "visit_id": "visit-notify-6"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          },
+          "latest_answer_version": 1
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_feedback_legacy": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "7a86ef63-26b6-5a63-8aa5-ac3993354724",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "7a86ef63-26b6-5a63-8aa5-ac3993354724",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "testing_feedback": {
+          "answer": {
+            "answer_version": 1,
+            "delivery": {
+              "conversation_id": null,
+              "id": "edaad17a-4aca-5cbd-8d59-3920689d5633",
+              "state": "saved"
+            },
+            "document": {
+              "path": "/tmp/orch-gateway/testing-feedback.md",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "question_id": "testing_feedback",
+            "raw_response": "first line\n\nsecond line\n",
+            "redacted": false,
+            "saved_revision": "run:run-1:7"
+          },
+          "context": {
+            "candidate_sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "cycle": 6,
+            "node_id": "node-notify",
+            "visit_id": "visit-notify-6"
+          },
+          "document": {
+            "path": "/tmp/orch-gateway/testing-feedback.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_feedback_unavailable": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "6f9d56dd-3e53-5f89-adff-56591dcc167b",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "6f9d56dd-3e53-5f89-adff-56591dcc167b",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "testing_feedback": null,
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_fork_join": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "f594652b-46a4-523a-a04f-9e8fa209e24f",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "f594652b-46a4-523a-a04f-9e8fa209e24f",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "stage-prepare-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-plan",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          },
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "attempt-review-a1",
+            "kind": "attempt",
+            "output_refs": [],
+            "parent_id": "stage-plan",
+            "predecessor_ids": [
+              "stage-plan"
+            ],
+            "stage": "REVIEW",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "attempt-review-a1"
+          },
+          {
+            "attempt_id": "a2",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "attempt-review-a2",
+            "kind": "attempt",
+            "output_refs": [],
+            "parent_id": "stage-plan",
+            "predecessor_ids": [
+              "stage-plan"
+            ],
+            "stage": "REVIEW",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "attempt-review-a2"
+          },
+          {
+            "attempt_id": null,
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-review-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [
+              "attempt-review-a1",
+              "attempt-review-a2"
+            ],
+            "stage": "REVIEW",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "visit-2"
+          },
+          {
+            "attempt_id": null,
+            "completed_at": null,
+            "id": "stage-prepare-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [
+              "stage-review-1"
+            ],
+            "stage": "PREPARE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "running",
+            "visit_id": "visit-3"
+          },
+          {
+            "attempt_id": null,
+            "completed_at": null,
+            "id": "placeholder-merge",
+            "kind": "placeholder",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "MERGE",
+            "started_at": null,
+            "state": "future",
+            "visit_id": "placeholder-merge"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_legacy": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "78258093-c598-55ff-ac16-31f94cb77588",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "78258093-c598-55ff-ac16-31f94cb77588",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "stage-prepare",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-plan",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          },
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-prepare",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "stage": "PREPARE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_legacy_null_revision": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "e7443d25-8854-5de3-8ff0-5929626d4a5f",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "e7443d25-8854-5de3-8ff0-5929626d4a5f",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "stage-prepare",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-plan",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          },
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-prepare",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "stage": "PREPARE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_plan_approval_unavailable": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "97c6cccd-f2e4-5958-a521-7e2b51131c28",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "97c6cccd-f2e4-5958-a521-7e2b51131c28",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "plan_document": {
+          "approved_sha256": null,
+          "document": {
+            "path": "/tmp/orch-gateway/plan.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_plan_approved": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "6d692d74-1575-5fc0-b2ca-29d95d28fdfe",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "6d692d74-1575-5fc0-b2ca-29d95d28fdfe",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "plan_document": {
+          "approved_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "document": {
+            "path": "/tmp/orch-gateway/plan.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_plan_missing": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "7c29a9fd-9f18-5f76-a8c3-7637e0ba425f",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "7c29a9fd-9f18-5f76-a8c3-7637e0ba425f",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "plan_document": null,
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_plan_unapproved_draft": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "73f8333a-5a08-5f2d-8dfc-b3f2ad738997",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "73f8333a-5a08-5f2d-8dfc-b3f2ad738997",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "plan_document": {
+          "approved_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "document": {
+            "path": "/tmp/orch-gateway/plan.md",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_retry": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "f7e9943a-a4e5-5ed5-bdd6-df48668ee78a",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "f7e9943a-a4e5-5ed5-bdd6-df48668ee78a",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "stage-review-2",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-plan",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          },
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "attempt-code-a1",
+            "kind": "attempt",
+            "output_refs": [],
+            "parent_id": "stage-plan",
+            "predecessor_ids": [
+              "stage-plan"
+            ],
+            "stage": "CODE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "attempt-code-a1"
+          },
+          {
+            "attempt_id": "a2",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "attempt-code-a2",
+            "kind": "retry",
+            "output_refs": [],
+            "parent_id": "stage-plan",
+            "predecessor_ids": [
+              "attempt-code-a1"
+            ],
+            "stage": "CODE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "failed",
+            "visit_id": "attempt-code-a2"
+          },
+          {
+            "attempt_id": "a3",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "attempt-code-a3",
+            "kind": "retry",
+            "output_refs": [],
+            "parent_id": "stage-plan",
+            "predecessor_ids": [
+              "attempt-code-a2"
+            ],
+            "stage": "CODE",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "attempt-code-a3"
+          },
+          {
+            "attempt_id": null,
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "stage-review-2",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [
+              "attempt-code-a3"
+            ],
+            "stage": "REVIEW",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "visit-2"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "71958078-bf74-59a5-9bbb-e32f15893d1f",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "71958078-bf74-59a5-9bbb-e32f15893d1f",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_text": "PREPARE"
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_watch_empty": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "24902180-1b3e-55f8-8e64-49081967ce05",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "24902180-1b3e-55f8-8e64-49081967ce05",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_snapshot": {
+          "columns": [
+            "Agent",
+            "Status",
+            "Attempt",
+            "Provider",
+            "Model",
+            "Elapsed",
+            "Last activity (local)",
+            "Checks",
+            "Output"
+          ],
+          "rows": [
+            {
+              "attempt_id": "a1",
+              "cells": [
+                "planner",
+                "done",
+                "a1",
+                "codex",
+                "provider/model",
+                "12.5s",
+                "2026-11-16 09:00:00 +08:00",
+                "ok",
+                ""
+              ],
+              "logical_id": "planner"
+            }
+          ]
+        },
+        "watch_text": "Agent   Status  Attempt  Output\nplanner done    a1       \n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_watch_five_lines": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "312e4ff2-40c0-578e-a11f-9f10a1c2f72e",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "312e4ff2-40c0-578e-a11f-9f10a1c2f72e",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_snapshot": {
+          "columns": [
+            "Agent",
+            "Status",
+            "Attempt",
+            "Provider",
+            "Model",
+            "Elapsed",
+            "Last activity (local)",
+            "Checks",
+            "Output"
+          ],
+          "rows": [
+            {
+              "attempt_id": "a1",
+              "cells": [
+                "w01",
+                "done",
+                "a1",
+                "codex",
+                "provider/model",
+                "12.5s",
+                "2026-11-16 09:00:00 +08:00",
+                "ok",
+                "working line 1\nworking line 2\nworking line 3\nworking line 4\nworking line 5"
+              ],
+              "logical_id": "w01"
+            }
+          ]
+        },
+        "watch_text": "Agent  Status  Attempt  Output\nw01    done    a1       working line 1\n                              working line 2\n                              working line 3\n                              working line 4\n                              working line 5\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "status_get_watch_over_five_lines": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": null,
+      "operation": "status.get",
+      "params": {},
+      "request_id": "f9758d54-fcb5-5a8b-a772-58017f543485",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "status.get",
+      "replayed": false,
+      "request_id": "f9758d54-fcb5-5a8b-a772-58017f543485",
+      "result": {
+        "actions": [
+          {
+            "enabled": true,
+            "id": "next",
+            "reason": null
+          }
+        ],
+        "agent_activity": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "logical_id": "planner",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "status": "done"
+          }
+        ],
+        "current_node_id": "node-1",
+        "issues_summary": {
+          "blocked": 0,
+          "integrity": null,
+          "open": 0
+        },
+        "nodes": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "id": "node-1",
+            "kind": "stage",
+            "output_refs": [],
+            "parent_id": null,
+            "predecessor_ids": [],
+            "stage": "PLAN",
+            "started_at": "2026-11-16T00:00:00+00:00",
+            "state": "complete",
+            "visit_id": "v1"
+          }
+        ],
+        "planner_sessions": [
+          {
+            "attempt_id": "a1",
+            "completed_at": "2026-11-16T00:01:00+00:00",
+            "started_at": "2026-11-16T00:00:00+00:00"
+          }
+        ],
+        "run": {
+          "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "blocked_reason": null,
+          "delivery_accepted": false,
+          "execution_approved": true,
+          "finally_finished": false,
+          "id": "run-1",
+          "original_target_ref": "main",
+          "phase": "RUNNING",
+          "planning_ready": true,
+          "project_root": "/tmp/project",
+          "requirement_path": "/tmp/project/feat_requirement/demo.md",
+          "revision": "run:run-1:7",
+          "slug": "demo",
+          "stage": "PREPARE"
+        },
+        "watch_snapshot": {
+          "columns": [
+            "Agent",
+            "Status",
+            "Attempt",
+            "Provider",
+            "Model",
+            "Elapsed",
+            "Last activity (local)",
+            "Checks",
+            "Output"
+          ],
+          "rows": [
+            {
+              "attempt_id": "a1",
+              "cells": [
+                "w01",
+                "done",
+                "a1",
+                "codex",
+                "provider/model",
+                "12.5s",
+                "2026-11-16 09:00:00 +08:00",
+                "pass",
+                "trace line 1\ntrace line 2\ntrace line 3\ntrace line 4\ntrace line 5\ntrace line 6\ntrace line 7\ntrace line 8"
+              ],
+              "logical_id": "w01"
+            },
+            {
+              "attempt_id": null,
+              "cells": [
+                "planner",
+                "idle",
+                "—",
+                "codex",
+                "provider/model",
+                "12.5s",
+                "2026-11-16 09:00:00 +08:00",
+                "ok",
+                ""
+              ],
+              "logical_id": "planner"
+            }
+          ]
+        },
+        "watch_text": "Agent    Status  Attempt  Output\nw01      done    a1       trace line 1\n                                trace line 2\n                                trace line 3\n                                trace line 4\n                                trace line 5\n                                trace line 6\n                                trace line 7\n                                trace line 8\nplanner  idle    —\n"
+      },
+      "revision": null,
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "workflow_action_success": {
+    "exit_status": 0,
+    "request": {
+      "expected_revision": "run:run-1:7",
+      "operation": "workflow.action",
+      "params": {
+        "action": "next",
+        "notes_document": null
+      },
+      "request_id": "9ebddf9e-d9eb-5cbe-a44f-f61efe96ca5c",
+      "run_id": "run-1",
+      "version": 1
+    },
+    "response": {
+      "error": null,
+      "operation": "workflow.action",
+      "replayed": false,
+      "request_id": "9ebddf9e-d9eb-5cbe-a44f-f61efe96ca5c",
+      "result": {
+        "receipt": {
+          "id": "53891d67-1432-5d66-8c12-c27dc6d4c426",
+          "original_response": {
+            "ok": true
+          },
+          "state": "complete"
+        },
+        "status": {
+          "actions": [
+            {
+              "enabled": true,
+              "id": "next",
+              "reason": null
+            }
+          ],
+          "agent_activity": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "logical_id": "planner",
+              "started_at": "2026-11-16T00:00:00+00:00",
+              "status": "done"
+            }
+          ],
+          "current_node_id": "node-1",
+          "issues_summary": {
+            "blocked": 0,
+            "integrity": null,
+            "open": 0
+          },
+          "nodes": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "id": "node-1",
+              "kind": "stage",
+              "output_refs": [],
+              "parent_id": null,
+              "predecessor_ids": [],
+              "stage": "PLAN",
+              "started_at": "2026-11-16T00:00:00+00:00",
+              "state": "complete",
+              "visit_id": "v1"
+            }
+          ],
+          "planner_sessions": [
+            {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "started_at": "2026-11-16T00:00:00+00:00"
+            }
+          ],
+          "run": {
+            "baseline_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "blocked_reason": null,
+            "delivery_accepted": false,
+            "execution_approved": true,
+            "finally_finished": false,
+            "id": "run-1",
+            "original_target_ref": "main",
+            "phase": "RUNNING",
+            "planning_ready": true,
+            "project_root": "/tmp/project",
+            "requirement_path": "/tmp/project/feat_requirement/demo.md",
+            "revision": "run:run-1:7",
+            "slug": "demo",
+            "stage": "PREPARE"
+          },
+          "watch_text": "PREPARE"
+        }
+      },
+      "revision": "run:run-1:7",
+      "run_id": "run-1",
+      "version": 1
+    }
+  }
+}

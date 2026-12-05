@@ -1,0 +1,303 @@
+{
+  "conversation_gap_then_replay": {
+    "exit_status": 0,
+    "frames": [
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "open",
+        "payload": {
+          "source": "conversation"
+        },
+        "request_id": "07da5665-9219-596b-bddf-9992f808dab8",
+        "revision": null,
+        "stream_id": "9729f46d-1494-54e3-83cb-e7f215d34fea",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "gap",
+        "payload": {
+          "code": "cursor_gap",
+          "history_available": true,
+          "reason": "expired cursor"
+        },
+        "request_id": "07da5665-9219-596b-bddf-9992f808dab8",
+        "revision": null,
+        "stream_id": "b599c6a5-7374-567e-8ec8-2e5852ccfca8",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": "conversation:conv-1:2:1",
+        "kind": "event",
+        "payload": {
+          "attempt_id": "a1",
+          "data": {
+            "final": true,
+            "message_id": "m1",
+            "text": "retained reply"
+          },
+          "type": "assistant_text"
+        },
+        "request_id": "07da5665-9219-596b-bddf-9992f808dab8",
+        "revision": "run:run-1:7",
+        "stream_id": "16f7c688-2010-5b0f-9c61-1228bd347e54",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "end",
+        "payload": {
+          "reason": "completed"
+        },
+        "request_id": "07da5665-9219-596b-bddf-9992f808dab8",
+        "revision": null,
+        "stream_id": "584fe4b1-4a34-5bba-bc66-f79590fcb62a",
+        "version": 1
+      }
+    ],
+    "request": {
+      "expected_revision": null,
+      "operation": "events.subscribe",
+      "params": {
+        "after": null,
+        "conversation_id": "conv-1",
+        "source": "conversation"
+      },
+      "request_id": "07da5665-9219-596b-bddf-9992f808dab8",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "conversation_open_replay_end": {
+    "exit_status": 0,
+    "frames": [
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "open",
+        "payload": {
+          "source": "conversation"
+        },
+        "request_id": "6d0b7b96-535d-551d-a279-e9f34ed09d40",
+        "revision": null,
+        "stream_id": "90b7209c-9392-53e4-bdb8-02564be7d1f1",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": "conversation:conv-1:1:1",
+        "kind": "event",
+        "payload": {
+          "attempt_id": "a1",
+          "data": {
+            "final": true,
+            "message_id": "m1",
+            "text": "hello"
+          },
+          "type": "assistant_text"
+        },
+        "request_id": "6d0b7b96-535d-551d-a279-e9f34ed09d40",
+        "revision": "run:run-1:7",
+        "stream_id": "91a6ade1-dfe3-577e-aeed-ec94ce64977d",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": "conversation:conv-1:1:2",
+        "kind": "event",
+        "payload": {
+          "attempt_id": "a1",
+          "data": {
+            "summary": "tool completed"
+          },
+          "type": "activity"
+        },
+        "request_id": "6d0b7b96-535d-551d-a279-e9f34ed09d40",
+        "revision": "run:run-1:7",
+        "stream_id": "a046dca6-e20d-50e9-a826-6adabe58d2ac",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "end",
+        "payload": {
+          "reason": "subscription_closed"
+        },
+        "request_id": "6d0b7b96-535d-551d-a279-e9f34ed09d40",
+        "revision": null,
+        "stream_id": "bae89b92-b301-5b83-9ff6-19cc6afacd44",
+        "version": 1
+      }
+    ],
+    "request": {
+      "expected_revision": null,
+      "operation": "events.subscribe",
+      "params": {
+        "after": null,
+        "conversation_id": "conv-1",
+        "source": "conversation"
+      },
+      "request_id": "6d0b7b96-535d-551d-a279-e9f34ed09d40",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "journal_error_then_end": {
+    "exit_status": 0,
+    "frames": [
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "open",
+        "payload": {
+          "source": "journal"
+        },
+        "request_id": "3f50106f-be9a-5de2-99e3-34f067e925e1",
+        "revision": null,
+        "stream_id": "0ec9d2e8-761f-5e80-9e8b-82764bf53a5f",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "error",
+        "payload": {
+          "category": "interrupted",
+          "code": "operation_interrupted",
+          "details": {},
+          "message": "stream interrupted",
+          "retryable": true
+        },
+        "request_id": "3f50106f-be9a-5de2-99e3-34f067e925e1",
+        "revision": null,
+        "stream_id": "4bc51d8d-1c1b-5eb9-af42-5d676814e06d",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "end",
+        "payload": {
+          "reason": "subscription_closed"
+        },
+        "request_id": "3f50106f-be9a-5de2-99e3-34f067e925e1",
+        "revision": null,
+        "stream_id": "6f6a2793-2829-59ed-96d3-37115971116d",
+        "version": 1
+      }
+    ],
+    "request": {
+      "expected_revision": null,
+      "operation": "events.subscribe",
+      "params": {
+        "after": null,
+        "conversation_id": null,
+        "source": "journal"
+      },
+      "request_id": "3f50106f-be9a-5de2-99e3-34f067e925e1",
+      "run_id": "run-1",
+      "version": 1
+    }
+  },
+  "journal_open_event_heartbeat_end": {
+    "exit_status": 0,
+    "frames": [
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "open",
+        "payload": {
+          "source": "journal"
+        },
+        "request_id": "b1cfbdee-349d-5170-b68e-c7a994ca2cfe",
+        "revision": null,
+        "stream_id": "a6d40e91-da06-53e1-a01d-193a5395270f",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": "journal:1",
+        "kind": "event",
+        "payload": {
+          "attempt_id": "a1",
+          "data": {
+            "node": {
+              "attempt_id": "a1",
+              "completed_at": "2026-11-16T00:01:00+00:00",
+              "id": "node-1",
+              "kind": "stage",
+              "output_refs": [],
+              "parent_id": null,
+              "stage": "PLAN",
+              "started_at": "2026-11-16T00:00:00+00:00",
+              "state": "complete",
+              "visit_id": "v1"
+            }
+          },
+          "type": "stage_started"
+        },
+        "request_id": "b1cfbdee-349d-5170-b68e-c7a994ca2cfe",
+        "revision": "run:run-1:7",
+        "stream_id": "7d2089ed-18bf-554b-8d8c-02c1796035a2",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": "journal:2",
+        "kind": "event",
+        "payload": {
+          "attempt_id": null,
+          "data": {
+            "answer_version": 2,
+            "delivery_id": "582777c9-26c0-53a1-b550-57f20e799de7",
+            "question_id": "Q004"
+          },
+          "type": "answer_saved"
+        },
+        "request_id": "b1cfbdee-349d-5170-b68e-c7a994ca2cfe",
+        "revision": "run:run-1:7",
+        "stream_id": "86bf5f83-89ff-5e13-ae2e-1428eb7ff2d1",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "heartbeat",
+        "payload": {},
+        "request_id": "b1cfbdee-349d-5170-b68e-c7a994ca2cfe",
+        "revision": null,
+        "stream_id": "4cd3a051-5e95-5b75-a53e-38cf26b3e65f",
+        "version": 1
+      },
+      {
+        "at": "2026-11-16T00:00:00+00:00",
+        "cursor": null,
+        "kind": "end",
+        "payload": {
+          "reason": "completed"
+        },
+        "request_id": "b1cfbdee-349d-5170-b68e-c7a994ca2cfe",
+        "revision": null,
+        "stream_id": "89b28ee3-c1f9-50d6-9a4d-4066a961cba7",
+        "version": 1
+      }
+    ],
+    "request": {
+      "expected_revision": null,
+      "operation": "events.subscribe",
+      "params": {
+        "after": null,
+        "conversation_id": null,
+        "source": "journal"
+      },
+      "request_id": "b1cfbdee-349d-5170-b68e-c7a994ca2cfe",
+      "run_id": "run-1",
+      "version": 1
+    }
+  }
+}

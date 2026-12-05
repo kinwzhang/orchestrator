@@ -1,0 +1,576 @@
+{
+  "$defs": {
+    "FeedbackContext": {
+      "additionalProperties": false,
+      "description": "Exact identity of one run's current human-test feedback gate.\n\n``node_id`` and ``visit_id`` name one evidenced NOTIFY visit, ``candidate_sha``\nis the forty-character lower-case hex candidate under test and ``cycle`` is the\npositive lifecycle cycle of that exact gate. Authority always comes from the\nrun record, never from browser selection, node order, Git HEAD or a timestamp.",
+      "properties": {
+        "candidate_sha": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Candidate Sha",
+          "type": "string"
+        },
+        "cycle": {
+          "minimum": 1,
+          "title": "Cycle",
+          "type": "integer"
+        },
+        "node_id": {
+          "minLength": 1,
+          "title": "Node Id",
+          "type": "string"
+        },
+        "visit_id": {
+          "minLength": 1,
+          "title": "Visit Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "visit_id",
+        "candidate_sha",
+        "cycle"
+      ],
+      "title": "FeedbackContext",
+      "type": "object"
+    },
+    "GatewayAction": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "id",
+        "enabled"
+      ],
+      "title": "GatewayAction",
+      "type": "object"
+    },
+    "GatewayAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "answer_version": {
+          "minimum": 1,
+          "title": "Answer Version",
+          "type": "integer"
+        },
+        "delivery": {
+          "additionalProperties": true,
+          "title": "Delivery",
+          "type": "object"
+        },
+        "document": {
+          "$ref": "#/$defs/Ref"
+        },
+        "question_id": {
+          "minLength": 1,
+          "title": "Question Id",
+          "type": "string"
+        },
+        "raw_response": {
+          "title": "Raw Response",
+          "type": "string"
+        },
+        "redacted": {
+          "title": "Redacted",
+          "type": "boolean"
+        },
+        "saved_revision": {
+          "minLength": 1,
+          "title": "Saved Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id",
+        "answer_version",
+        "document",
+        "raw_response",
+        "redacted",
+        "saved_revision",
+        "delivery"
+      ],
+      "title": "GatewayAnswer",
+      "type": "object"
+    },
+    "GatewayFeedbackObservation": {
+      "additionalProperties": false,
+      "description": "Optional status projection of the current authoritative human-test gate.\n\nPresent only when the run has one evidenced current AWAITING_TEST / NOTIFY\nvisit. ``document`` is the canonical feedback file when it exists and\n``answer`` is the latest saved version for this context. Older status records\nload with the whole projection null and never gain active controls.",
+      "properties": {
+        "answer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GatewayAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "context": {
+          "$ref": "#/$defs/FeedbackContext"
+        },
+        "document": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Ref"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "latest_answer_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latest Answer Version"
+        }
+      },
+      "required": [
+        "context"
+      ],
+      "title": "GatewayFeedbackObservation",
+      "type": "object"
+    },
+    "GatewayNode": {
+      "additionalProperties": false,
+      "description": "One status node. ``parent_id`` is containment; ``predecessor_ids`` is causal.\n\n``predecessor_ids`` lists the immediate incoming causal edges, ordered by\nstable event order. An empty list means either a genuine root of the current\nsnapshot or unknown legacy history; consumers must never infer sequence from\narray position and must label the gap as unavailable instead of inventing an\nedge. Missing legacy data loads with the empty default and is not rewritten.",
+      "properties": {
+        "attempt_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attempt Id"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Completed At"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "stage",
+            "attempt",
+            "retry",
+            "failure",
+            "interruption",
+            "placeholder"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "output_refs": {
+          "items": {
+            "$ref": "#/$defs/Ref"
+          },
+          "title": "Output Refs",
+          "type": "array"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent Id"
+        },
+        "predecessor_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Predecessor Ids",
+          "type": "array"
+        },
+        "stage": {
+          "minLength": 1,
+          "title": "Stage",
+          "type": "string"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Started At"
+        },
+        "state": {
+          "enum": [
+            "future",
+            "running",
+            "complete",
+            "failed",
+            "interrupted",
+            "human_required"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "visit_id": {
+          "minLength": 1,
+          "title": "Visit Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "visit_id",
+        "stage",
+        "kind",
+        "state"
+      ],
+      "title": "GatewayNode",
+      "type": "object"
+    },
+    "GatewayPlanDocument": {
+      "additionalProperties": false,
+      "description": "Authoritative canonical plan reference for one run status observation.\n\n``document`` is the current canonical plan Markdown of the selected\nregistry entry's plan directory. ``approved_sha256`` is the recorded\napproval hash for that exact canonical input, never the current hash\nsubstituted as approval. ``None`` means the approval identity is\nunavailable; callers must not label the document approved then.",
+      "properties": {
+        "approved_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Approved Sha256"
+        },
+        "document": {
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "required": [
+        "document"
+      ],
+      "title": "GatewayPlanDocument",
+      "type": "object"
+    },
+    "GatewayRun": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Baseline Commit",
+          "type": "string"
+        },
+        "blocked_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blocked Reason"
+        },
+        "delivery_accepted": {
+          "title": "Delivery Accepted",
+          "type": "boolean"
+        },
+        "execution_approved": {
+          "title": "Execution Approved",
+          "type": "boolean"
+        },
+        "finally_finished": {
+          "title": "Finally Finished",
+          "type": "boolean"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "original_target_ref": {
+          "minLength": 1,
+          "title": "Original Target Ref",
+          "type": "string"
+        },
+        "phase": {
+          "minLength": 1,
+          "title": "Phase",
+          "type": "string"
+        },
+        "planning_ready": {
+          "title": "Planning Ready",
+          "type": "boolean"
+        },
+        "project_root": {
+          "title": "Project Root",
+          "type": "string"
+        },
+        "requirement_path": {
+          "title": "Requirement Path",
+          "type": "string"
+        },
+        "revision": {
+          "minLength": 1,
+          "title": "Revision",
+          "type": "string"
+        },
+        "slug": {
+          "minLength": 1,
+          "title": "Slug",
+          "type": "string"
+        },
+        "stage": {
+          "minLength": 1,
+          "title": "Stage",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "slug",
+        "project_root",
+        "requirement_path",
+        "original_target_ref",
+        "baseline_commit",
+        "phase",
+        "stage",
+        "revision",
+        "planning_ready",
+        "execution_approved",
+        "delivery_accepted",
+        "finally_finished"
+      ],
+      "title": "GatewayRun",
+      "type": "object"
+    },
+    "GatewayWatchRow": {
+      "additionalProperties": false,
+      "description": "One literal watch table row captured at a single observation.\n\n``cells`` follow ``WATCH_SNAPSHOT_COLUMNS`` exactly. The output cell is the\ncomplete permitted watch output for that row before the interface applies\nits five-line preview; browsers never parse terminal markup or wrapped\nconsole text.",
+      "properties": {
+        "attempt_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attempt Id"
+        },
+        "cells": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Cells",
+          "type": "array"
+        },
+        "logical_id": {
+          "minLength": 1,
+          "title": "Logical Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "logical_id",
+        "cells"
+      ],
+      "title": "GatewayWatchRow",
+      "type": "object"
+    },
+    "GatewayWatchSnapshot": {
+      "additionalProperties": false,
+      "description": "Structured watch table for one status observation.\n\nAbsent on legacy status records. A present snapshot always carries the\ndeclared columns, and every row identity is unique by logical id and\nattempt. ``watch_text`` remains the ordinary complete console rendering\nand is not derived from this table.",
+      "properties": {
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Columns",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/GatewayWatchRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        }
+      },
+      "title": "GatewayWatchSnapshot",
+      "type": "object"
+    },
+    "Ref": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "title": "Ref",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "actions": {
+      "items": {
+        "$ref": "#/$defs/GatewayAction"
+      },
+      "title": "Actions",
+      "type": "array"
+    },
+    "agent_activity": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Agent Activity",
+      "type": "array"
+    },
+    "current_node_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Current Node Id"
+    },
+    "issues_summary": {
+      "additionalProperties": true,
+      "title": "Issues Summary",
+      "type": "object"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/GatewayNode"
+      },
+      "title": "Nodes",
+      "type": "array"
+    },
+    "plan_document": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GatewayPlanDocument"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "planner_sessions": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Planner Sessions",
+      "type": "array"
+    },
+    "run": {
+      "$ref": "#/$defs/GatewayRun"
+    },
+    "testing_feedback": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GatewayFeedbackObservation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "watch_snapshot": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GatewayWatchSnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "watch_text": {
+      "default": "",
+      "title": "Watch Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "run"
+  ],
+  "title": "GatewayStatus",
+  "type": "object"
+}

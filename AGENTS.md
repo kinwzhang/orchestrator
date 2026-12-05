@@ -118,6 +118,16 @@ Markdown evidence), `git_ops.py` (owned git resources), `processes.py`/`agents.p
   work. Keep handover prose code-free: the documentation reviewer reads no code.
 - New project documentation uses the existing convention: `YYYYMMDD` date prefix,
   lowercase words separated by underscores.
+- Product documentation stays in the assigned worker worktree alongside its code
+  and tests and is delivered in the same implementation commit. Do not create
+  separate documentation-only branches for worker delivery or review evidence.
+  Plans, handovers, verdicts, investigation exchanges and other orchestration-only
+  evidence belong in the external plan/run locations, not in project delivery
+  commits. For orch itself, explicitly assigned product requirements, enhancement
+  backlogs and operator guides remain project documentation. Requirement-named Q&A
+  and testing-feedback records are explicitly designated product documentation;
+  investigation findings and contextual user decisions remain external unless the
+  operator separately designates them as product records.
 
 ## Where things live
 

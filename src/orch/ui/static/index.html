@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="orch-token" content="__ORCH_TOKEN__">
+  <title>orch</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header id="app-header">
+    <div class="brand">orch</div>
+    <div id="header-status" role="status">Local loopback session</div>
+    <button id="settings-button" type="button" aria-haspopup="dialog">Settings</button>
+  </header>
+
+  <div id="layout">
+    <aside id="project-panel" aria-label="Developments">
+      <button id="panel-toggle" type="button" aria-expanded="true"
+              aria-controls="panel-body" aria-label="Collapse project panel"
+              title="Collapse project panel">&#x25C0;</button>
+      <div id="panel-body">
+        <section class="group" id="group-new">
+          <h2>New</h2>
+          <button id="new-development" type="button">New Development</button>
+          <ul id="list-new"></ul>
+        </section>
+        <section class="group" id="group-in-progress">
+          <h2>In Progress</h2>
+          <ul id="list-in-progress"></ul>
+        </section>
+        <section class="group" id="group-finished">
+          <h2>Finished</h2>
+          <ul id="list-finished"></ul>
+        </section>
+      </div>
+    </aside>
+    <div id="panel-resizer" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize project panel"></div>
+
+    <main id="main-body">
+      <nav id="tab-bar" aria-label="Open developments"></nav>
+
+      <section id="new-development-view" class="view" hidden>
+        <h1>New Development</h1>
+        <p>Select a project root and its requirement Markdown with the native Fedora picker.</p>
+        <div class="field">
+          <span id="project-path" class="path">No project selected</span>
+          <button id="pick-project" type="button">Browse project…</button>
+        </div>
+        <div class="field">
+          <span id="requirement-path" class="path">No requirement selected</span>
+          <button id="pick-requirement" type="button">Browse requirement…</button>
+        </div>
+        <button id="start-planning" type="button" disabled>Start planning Q&amp;A</button>
+      </section>
+
+      <section id="development-view" class="view" hidden>
+        <div id="development-heading">
+          <h1 id="development-title">Development</h1>
+          <span id="development-status" class="status-label" role="status"
+                aria-label="Development status">No status yet</span>
+          <button id="plan-action" type="button" aria-haspopup="dialog"
+                  title="Open the selected development's canonical plan">Approved plan</button>
+        </div>
+
+        <div id="workspace">
+          <section id="timeline-wrap" aria-labelledby="timeline-heading">
+            <h2 id="timeline-heading">Timeline</h2>
+            <div id="timeline-scroll" tabindex="0" role="region" aria-label="Causal timeline, scrolls independently">
+              <div id="timeline-canvas">
+                <svg id="timeline-edges" aria-hidden="true" focusable="false"></svg>
+                <ol id="timeline" class="timeline-graph" aria-label="Actual stage and attempt graph"></ol>
+              </div>
+            </div>
+            <p id="timeline-note">Connected top-to-bottom causal graph. Parallel branches sit side by side; joins converge below. Colours also carry text labels; select a node to inspect it.</p>
+          </section>
+
+          <section id="node-detail" aria-live="polite">
+            <h2 id="node-detail-title">Node activity</h2>
+            <p id="node-detail-meta"></p>
+            <div id="node-activity"></div>
+            <div id="node-output"></div>
+            <div id="node-output-viewer" hidden>
+              <div class="output-viewer-head">
+                <h3 id="node-output-title">Recorded output</h3>
+                <button id="node-output-close" type="button">Close</button>
+              </div>
+              <p id="node-output-meta" class="path"></p>
+              <p id="node-output-message" class="output-error" hidden></p>
+              <div id="node-output-content" class="markdown"></div>
+            </div>
+            <p id="feedback-history-note" class="status-hint" hidden></p>
+            <div id="interaction" hidden>
+              <h2 id="interaction-title">Interaction</h2>
+              <div id="chat-log" aria-live="polite"></div>
+              <div id="feedback-panel" hidden>
+                <p id="feedback-context" class="status-hint"></p>
+                <label for="feedback-editor">Testing feedback for this exact gate</label>
+                <textarea id="feedback-editor" rows="8"
+                          placeholder="Write testing feedback. Multiline wording and corrections are saved as versioned evidence."></textarea>
+                <div class="button-row">
+                  <button id="feedback-save" type="button">Save feedback</button>
+                  <button id="feedback-send" type="button">Send to planner</button>
+                  <button id="feedback-reload" type="button">Reload feedback</button>
+                </div>
+                <div id="feedback-conflict" class="feedback-conflict" hidden>
+                  <p id="feedback-conflict-text" role="alert"></p>
+                  <div class="button-row">
+                    <button id="feedback-keep-draft" type="button">Keep my draft</button>
+                    <button id="feedback-replace-canonical" type="button">Replace with canonical</button>
+                    <button id="feedback-restore-draft" type="button" hidden>Restore replaced draft</button>
+                  </div>
+                </div>
+                <p id="feedback-delivery" role="status"></p>
+                <p id="feedback-notice" role="status" hidden></p>
+                <p class="status-hint">Save works without model capability. Send first saves changed text, then submits that exact version to a testing-feedback planner conversation. Feedback actions never approve execution, accept delivery, advance the run or dispatch repairs.</p>
+              </div>
+              <div id="planner-panel" hidden>
+                <textarea id="chat-input" rows="4" placeholder="Write an answer or testing feedback…"></textarea>
+                <div class="button-row">
+                  <button id="chat-save" type="button">Save</button>
+                  <button id="chat-send" type="button">Send</button>
+                  <button id="approval-button" type="button">Approve</button>
+                </div>
+                <p id="save-notice" role="status" hidden>Saved. The planner will be asked to reread this answer. Saving does not approve execution.</p>
+                <p id="delivery-state" role="status"></p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div id="history-banner" hidden>
+          <span id="history-label">Viewing historical stage</span>
+          <button id="return-current" type="button">Return to current node</button>
+        </div>
+
+        <div id="plan-panel" role="dialog" aria-labelledby="plan-heading" hidden>
+          <div class="plan-head">
+            <h2 id="plan-heading">Plan document</h2>
+            <span id="plan-revision" class="plan-revision">Plan reference unavailable</span>
+            <button id="plan-close" type="button">Close</button>
+          </div>
+          <p id="plan-path" class="path"></p>
+          <p id="plan-approval-hash" class="path"></p>
+          <p id="plan-message" role="status"></p>
+          <div id="plan-viewer" hidden>
+            <div id="plan-content" class="markdown"></div>
+            <div class="button-row">
+              <button id="plan-edit" type="button">Edit</button>
+              <button id="plan-save" type="button" hidden>Save plan</button>
+            </div>
+            <textarea id="plan-editor" hidden rows="16"></textarea>
+          </div>
+          <p id="plan-note" class="status-hint"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <section id="status-panel" class="collapsed" aria-labelledby="status-toggle">
+    <button id="status-toggle" type="button" aria-expanded="false" aria-controls="status-body">
+      <span class="status-toggle-label">Status</span>
+      <span id="status-headline" class="status-toggle-hint">Collapsed; open to inspect the watch table</span>
+    </button>
+    <div id="status-body">
+      <div class="status-toolbar">
+        <button id="refresh-toggle" type="button" aria-pressed="false">Start refresh</button>
+        <span id="watch-observation" class="status-hint">Observation updates every second while refresh is on.</span>
+      </div>
+      <div id="watch-preview" aria-live="polite"></div>
+      <details id="watch-full">
+        <summary>Full orch watch output</summary>
+        <pre id="status-text"></pre>
+      </details>
+    </div>
+  </section>
+
+  <div id="output-overlay" role="dialog" aria-label="Complete watch output" hidden>
+    <pre id="output-overlay-text"></pre>
+  </div>
+
+  <div id="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-heading" hidden>
+    <div class="dialog-body">
+      <div class="dialog-head">
+        <h2 id="settings-heading">Settings</h2>
+        <button id="settings-close" type="button" aria-label="Close settings">Close</button>
+      </div>
+      <p id="settings-mode">Display mode. Choose Edit to change future agent summons.</p>
+      <button id="settings-edit" type="button">Edit</button>
+      <table id="settings-roles">
+        <thead><tr><th>Role</th><th>Adapter</th><th>Model</th><th>Reasoning</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="field">
+        <span id="settings-archive" class="path">No archive destination</span>
+        <button id="pick-archive" type="button" disabled>Browse archive…</button>
+      </div>
+      <button id="settings-save" type="button" disabled>Save settings</button>
+      <p id="settings-note">Changes affect future agent summons only; running attempts stay unchanged and approval is required again.</p>
+    </div>
+  </div>
+
+  <div id="popup" role="alertdialog" aria-modal="true" aria-labelledby="popup-title" hidden>
+    <div class="dialog-body">
+      <h2 id="popup-title">Problem</h2>
+      <p id="popup-message"></p>
+      <button id="popup-close" type="button">Dismiss</button>
+    </div>
+  </div>
+
+  <div id="toast" role="status" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>
