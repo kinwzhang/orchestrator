@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>orch round-nine second Send on a reused feedback conversation</title>
+</head>
+<body>
+  <iframe id="app" src="/" width="1280" height="900"></iframe>
+  <pre id="results">PENDING</pre>
+  <script>
+    "use strict";
+    // One tab: save v1, save v2, Send v2, edit and save v3, Reload, Send v3.
+    // Then a competing write advances the run revision before Send of v4,
+    // which must be refused as stale while the draft and saved version stay.
+    const frame = document.getElementById("app");
+    const results = [];
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    function check(name, ok, detail) {
+      results.push(detail === undefined ? { name, ok: Boolean(ok) }
+                                        : { name, ok: Boolean(ok), detail });
+    }
+    function doc() { return frame.contentDocument; }
+    function win() { return frame.contentWindow; }
+    function byId(id) { return doc().getElementById(id); }
+    function setValue(id, value) {
+      const element = byId(id);
+      element.value = value;
+      element.dispatchEvent(new (win().Event)("input", { bubbles: true }));
+    }
+    async function waitFor(fn, timeout = 30000) {
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        try { if (fn()) return true; } catch (error) { /* frame not ready */ }
+        await sleep(60);
+      }
+      throw new Error("waitFor timed out");
+    }
+    function testState() { return win().__orchTest; }
+    // A fixed, recognisable identity for the one competing write.
+    const HARNESS_REQUEST_ID = "99999999-9999-4999-8999-999999999999";
+    async function ready() {
+      await waitFor(() => testState() && testState().ready);
+      await waitFor(() => testState().status && testState().status.testing_feedback);
+      await waitFor(() => testState().feedback && testState().feedback.loaded !== false);
+      await sleep(120);
+    }
+    function requests(operation) {
+      return testState().lastRequests.filter((item) => item.operation === operation);
+    }
+    function finish(error) {
+      const payload = { pass: error === undefined && results.every((item) => item.ok), results };
+      if (error) {
+        payload.error = String(error && error.stack ? error.stack : error);
+        try {
+          payload.debug = {
+            requests: testState().lastRequests.slice(-12).map((item) => ({
+              operation: item.operation, revision: item.expected_revision })),
+            feedback: testState().feedback,
+            notice: byId("feedback-notice").textContent,
+            error: testState().lastFeedbackError,
+            revision: testState().state.revision,
+          };
+        } catch (inner) { payload.debug = String(inner); }
+      }
+      document.getElementById("results").textContent = JSON.stringify(payload);
+    }
+    async function save(text, version) {
+      setValue("feedback-editor", text);
+      testState().lastFeedbackSave = null;
+      testState().lastFeedbackError = null;
+      byId("feedback-save").click();
+      await waitFor(() => testState().lastFeedbackSave
+        || testState().lastFeedbackError, 45000);
+      check(`Save writes version ${version}`, testState().lastFeedbackSave
+        && testState().lastFeedbackSave.version === version,
+        { save: testState().lastFeedbackSave, error: testState().lastFeedbackError });
+    }
+    async function send() {
+      testState().lastFeedbackSubmit = null;
+      testState().lastFeedbackError = null;
+      byId("feedback-send").click();
+      await waitFor(() => testState().lastFeedbackSubmit
+        || testState().lastFeedbackError, 45000);
+      await waitFor(() => !byId("feedback-send").disabled
+        || testState().lastFeedbackError, 15000).catch(() => null);
+      return { submit: testState().lastFeedbackSubmit, error: testState().lastFeedbackError };
+    }
+    async function direct(operation, params, runId, revision) {
+      const token = doc().querySelector('meta[name="orch-token"]').content;
+      const response = await fetch("/api/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Orch-Token": token },
+        body: JSON.stringify({ version: 1, request_id: HARNESS_REQUEST_ID,
+                               operation, run_id: runId, expected_revision: revision,
+                               params }),
+      });
+      return response.json();
+    }
+
+    async function run() {
+      await ready();
+      const runId = testState().status.run.id;
+      const context = testState().status.testing_feedback.context;
+      check("the current human-test gate is shown", Boolean(context.node_id));
+
+      const v1 = "round nine version one\n\nnever sent\n";
+      const v2 = "round nine version two\n\nfirst send\n";
+      const v3 = "round nine version three\n\nedited after send, saved, reloaded\n";
+      const v4 = "round nine version four\n\nraced by a competing write\n";
+
+      await save(v1, 1);
+      await save(v2, 2);
+
+      const first = await send();
+      check("the first Send submits exactly version two", first.submit
+        && first.submit.answerVersion === 2 && first.submit.delivery === "submitted"
+        && !first.error, first);
+      const conversationId = first.submit && first.submit.conversation;
+      check("the first Send started one conversation",
+        requests("conversation.start").length === 1 && Boolean(conversationId));
+      const startRequest = requests("conversation.start")[0];
+      const firstSubmit = requests("feedback.submit").pop();
+      check("the first Send carries the post-start authority",
+        firstSubmit.expected_revision !== startRequest.expected_revision
+        && firstSubmit.expected_revision === testState().state.revision,
+        { start: startRequest.expected_revision, submit: firstSubmit.expected_revision });
+
+      await save(v3, 3);
+      const afterSaveRevision = testState().state.revision;
+      check("saving version three advanced run authority",
+        afterSaveRevision !== firstSubmit.expected_revision,
+        { before: firstSubmit.expected_revision, after: afterSaveRevision });
+
+      const readsBefore = requests("feedback.get").length;
+      byId("feedback-reload").click();
+      await waitFor(() => requests("feedback.get").length > readsBefore);
+      await waitFor(() => testState().feedback && testState().feedback.latestVersion === 3
+        && !byId("feedback-reload").disabled);
+      await sleep(300);
+      check("Reload keeps the saved version three in the editor",
+        byId("feedback-editor").value === v3);
+
+      const second = await send();
+      check("the second Send is not refused as a stale revision", !second.error, second);
+      check("the second Send submits exactly version three", second.submit
+        && second.submit.answerVersion === 3 && second.submit.delivery === "submitted",
+        second);
+      check("the second Send reuses the first conversation",
+        second.submit && second.submit.conversation === conversationId
+        && requests("conversation.start").length === 1, second);
+      const secondSubmit = requests("feedback.submit").pop();
+      check("the second Send carries the latest run authority",
+        secondSubmit.expected_revision === afterSaveRevision
+        && secondSubmit.params.answer_version === 3
+        && secondSubmit.params.conversation_id === conversationId,
+        { submit: secondSubmit.expected_revision, expected: afterSaveRevision });
+
+      // Competing write: another client mutates the run after this tab's last
+      // observation. The tab must refuse, keep its draft and saved version.
+      await save(v4, 4);
+      const observed = testState().state.revision;
+      const competing = await direct("conversation.start", {
+        purpose: "testing_feedback", adapter: "codex", resume_id: null,
+        feedback_context: context,
+      }, runId, observed);
+      check("the competing write advanced the run", !competing.error
+        && competing.revision && competing.revision !== observed, competing);
+      const third = await send();
+      check("Send after a competing write reports stale_revision",
+        third.error === "stale_revision" && !third.submit, third);
+      check("the conflict is reported to the operator",
+        byId("feedback-notice").textContent.includes("stale_revision"),
+        byId("feedback-notice").textContent);
+      check("the draft is preserved after the conflict",
+        byId("feedback-editor").value === v4);
+      check("version four remains saved and unsubmitted",
+        testState().feedback.latestVersion === 4
+        && testState().feedback.answer && testState().feedback.answer.answer_version === 4
+        && testState().feedback.answer.delivery.state === "saved",
+        testState().feedback.answer);
+      check("no workflow action, approval or repair was requested",
+        (testState().requestCounts["workflow.action"] || 0) === 0);
+      results.push({
+        name: "request authority trace", ok: true,
+        detail: testState().lastRequests
+          .filter((item) => ["feedback.save", "conversation.start", "feedback.get",
+                             "feedback.submit"].includes(item.operation))
+          .map((item) => ({ operation: item.operation, revision: item.expected_revision })),
+        competing: competing.revision,
+      });
+    }
+
+    run().then(() => finish()).catch((error) => finish(error));
+  </script>
+</body>
+</html>

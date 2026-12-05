@@ -1940,7 +1940,10 @@ async function ensureFeedbackConversation(snapshot) {
         message: "The started conversation did not report current run authority; Send was not attempted.",
       });
     }
-    const conversation = { key: snapshot.key, id: conversationId, authority: nextAuthority };
+    // Cache only the conversation identity. Run authority is never cached
+    // here: every later Save, Submit or Reload advances or re-observes it, and
+    // each Send must carry the latest authority for the selected run.
+    const conversation = { key: snapshot.key, id: conversationId };
     if (epoch === state.feedbackEpoch && state.run && state.run.id === runId) {
       state.feedbackConversation = conversation;
     }
@@ -2007,8 +2010,12 @@ async function sendFeedback() {
       window.__orchTest.lastFeedbackError = code;
       return;
     }
-    const submitAuthority = conversation.authority
-      || (runAuthorityReady(state.run.id) ? state.revision : null);
+    if (epoch !== state.feedbackEpoch) return;
+    // Always submit with the latest authoritative revision for the selected
+    // run. On first Send this is the post-start authority adopted from the
+    // startup reply; on a reused conversation it reflects every later Save,
+    // Submit or Reload. Authority adoption never rolls backwards.
+    const submitAuthority = runAuthorityReady(state.run.id) ? state.revision : null;
     if (!submitAuthority) {
       setFeedbackNotice(
         `No current run authority is observed after conversation startup. Version ${answer.answer_version} remains saved and no submission was attempted.`,
